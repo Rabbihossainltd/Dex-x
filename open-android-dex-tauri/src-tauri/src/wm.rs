@@ -16,7 +16,7 @@
 //! the UI has to model: the desktop is fully usable without it, minus window chrome and
 //! the fast command path.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -64,6 +64,15 @@ impl Task {
 #[derive(Default)]
 pub struct WmClient {
     conn: Mutex<Option<Conn>>,
+}
+
+/// How one request over the socket went.
+enum Attempt {
+    Reply(String),
+    /// Sent, and no answer in time: it may still run.
+    TimedOut,
+    /// No connection, or one that turned out to be dead.
+    Gone,
 }
 
 struct Conn {
@@ -357,32 +366,44 @@ impl WmClient {
     /// read returns EOF. Without treating EOF as a dead connection, a daemon restart
     /// wedges the client forever.
     fn request(&self, command: &str) -> Option<String> {
-        if let Some(reply) = self.attempt(command) {
-            return Some(reply);
+        // Not after a timeout. A daemon that is slow has the command and will run it, so
+        // sending it again closes a second window, or launches an app twice.
+        match self.attempt(command) {
+            Attempt::Reply(reply) => Some(reply),
+            Attempt::TimedOut => None,
+            Attempt::Gone => match self.attempt(command) {
+                Attempt::Reply(reply) => Some(reply),
+                _ => None,
+            },
         }
-        if let Ok(mut guard) = self.conn.lock() {
-            *guard = None;
-        }
-        self.attempt(command)
     }
 
-    fn attempt(&self, command: &str) -> Option<String> {
-        let mut guard = self.conn.lock().ok()?;
+    fn attempt(&self, command: &str) -> Attempt {
+        let Ok(mut guard) = self.conn.lock() else {
+            return Attempt::Gone;
+        };
         if !Self::ensure(&mut guard) {
-            return None;
+            return Attempt::Gone;
         }
         let conn = guard.as_mut().expect("ensured");
         if writeln!(conn.writer, "{command}").is_err() {
             *guard = None;
-            return None;
+            return Attempt::Gone;
         }
         let mut line = String::new();
         match conn.reader.read_line(&mut line) {
-            Ok(0) | Err(_) => {
+            Ok(0) => {
                 *guard = None;
-                None
+                Attempt::Gone
             }
-            Ok(_) => Some(line.trim_end().to_string()),
+            Err(e) => {
+                *guard = None;
+                match e.kind() {
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut => Attempt::TimedOut,
+                    _ => Attempt::Gone,
+                }
+            }
+            Ok(_) => Attempt::Reply(line.trim_end().to_string()),
         }
     }
 

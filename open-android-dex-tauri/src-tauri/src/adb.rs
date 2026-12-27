@@ -843,6 +843,7 @@ const DESKTOP_SECURE: [&str; 3] = [
 /// existing undo map can hold both namespaces without a second file.
 fn snapshot_desktop_secure(app: &tauri::AppHandle, serial: &str, before: &HashMap<String, String>) {
     let key = restore_key(app, serial);
+    let _lock = restore_map_lock();
     let mut map = load_restore_map(app);
     let entry = map.entry(key).or_default();
     for (name, value) in before {
@@ -852,9 +853,30 @@ fn snapshot_desktop_secure(app: &tauri::AppHandle, serial: &str, before: &HashMa
 }
 
 /// `settings list secure`, filtered to the keys above.
-fn read_desktop_secure(app: &tauri::AppHandle, serial: &str) -> HashMap<String, String> {
-    let out = run_adb(app, &["-s", serial, "shell", "settings list secure"]).unwrap_or_default();
-    parse_globals(&out, &DESKTOP_SECURE)
+fn read_desktop_secure(app: &tauri::AppHandle, serial: &str) -> Result<HashMap<String, String>, String> {
+    Ok(parse_globals(&list_settings(app, serial, "secure")?, &DESKTOP_SECURE))
+}
+
+/// `settings list <namespace>`, or an error when the phone did not answer.
+///
+/// No phone has an empty list, so nothing back is a failed read. Taken as an answer it
+/// said every key was unset: that went on file as the phone's own state, and the exit then
+/// DELETED settings the user had. Asked twice, because the usual cause is the adb restart
+/// a phone does seconds after it is plugged in.
+fn list_settings(app: &tauri::AppHandle, serial: &str, namespace: &str) -> Result<String, String> {
+    let command = format!("settings list {namespace}");
+    let mut why = String::new();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(700));
+        }
+        match run_adb(app, &["-s", serial, "shell", &command]) {
+            Ok(out) if out.contains('=') => return Ok(out),
+            Ok(_) => why = "it answered with nothing".into(),
+            Err(e) => why = e,
+        }
+    }
+    Err(format!("could not read the {namespace} settings of {serial}: {why}"))
 }
 
 /// A `policy_control` value safe to put back verbatim.
@@ -940,15 +962,14 @@ pub fn perf_globals_script() -> String {
 /// of nulls would strand our zeroed animation scales on the user's phone
 /// forever. So every key that was asked for and did not come back is written
 /// in as "null", exactly as the old loop reported it.
-fn read_desktop_globals(app: &tauri::AppHandle, serial: &str) -> HashMap<String, String> {
+fn read_desktop_globals(app: &tauri::AppHandle, serial: &str) -> Result<HashMap<String, String>, String> {
     let wanted = DESKTOP_GLOBALS
         .iter()
         .chain(PERF_GLOBALS.iter())
         .chain(std::iter::once(&TOUCH_GLOBAL))
         .copied()
         .collect::<Vec<_>>();
-    let out = run_adb(app, &["-s", serial, "shell", "settings list global"]).unwrap_or_default();
-    parse_globals(&out, &wanted)
+    Ok(parse_globals(&list_settings(app, serial, "global")?, &wanted))
 }
 
 /// Pull the keys we asked for out of a `settings list global` dump, reporting
@@ -974,6 +995,22 @@ fn restore_store_path(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|d| d.join("desktop-restore.json"))
 }
 
+/// Held across every load-change-save of the restore map. The request pump, a prepare and
+/// an exit all do one, and two at once lose whichever row was written first.
+fn restore_map_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Write a file whole or not at all: beside it first, then over it. An app killed half way
+/// through a plain write leaves a file that no longer parses, which reads as "nothing on
+/// file" — and these files are the only record of what the phone was like before.
+pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
 /// phone ([`restore_key`]) → the values [`DESKTOP_GLOBALS`] held before we touched them.
 fn load_restore_map(app: &tauri::AppHandle) -> HashMap<String, HashMap<String, String>> {
     restore_store_path(app)
@@ -990,7 +1027,9 @@ fn save_restore_map(app: &tauri::AppHandle, map: &HashMap<String, HashMap<String
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_string(map) {
-        let _ = std::fs::write(path, json);
+        if let Err(e) = write_atomic(&path, json.as_bytes()) {
+            log::warn!("could not write {}: {e}", path.display());
+        }
     }
 }
 
@@ -1014,7 +1053,9 @@ fn save_identities(app: &tauri::AppHandle, map: &HashMap<String, String>) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_string(map) {
-        let _ = std::fs::write(path, json);
+        if let Err(e) = write_atomic(&path, json.as_bytes()) {
+            log::warn!("could not write {}: {e}", path.display());
+        }
     }
 }
 
@@ -1064,6 +1105,7 @@ pub(crate) fn restore_key(app: &tauri::AppHandle, serial: &str) -> String {
     // A record kept under the route's serial, from before records were kept
     // by phone: it becomes the phone's, unless the phone already has one.
     if id != serial {
+        let _lock = restore_map_lock();
         let mut map = load_restore_map(app);
         if !map.contains_key(&id) {
             if let Some(entry) = map.remove(serial) {
@@ -1085,12 +1127,10 @@ pub(crate) fn restore_key(app: &tauri::AppHandle, serial: &str) -> String {
 /// a second prepare over a profile that is already applied would record OUR
 /// values as the originals and make the restore a no-op.
 ///
-/// A read that came back empty (adb did not answer) is recorded as such, and
-/// means "none of these keys were set". That is the state of every phone that
-/// has not run a desktop before, and it is the safe way to be wrong: the
-/// alternative — waiting for a reading — is what records our own values later.
+/// Only ever from a reading the phone gave: see [`list_settings`].
 fn snapshot_desktop_globals(app: &tauri::AppHandle, serial: &str, before: &HashMap<String, String>) {
     let key = restore_key(app, serial);
+    let _lock = restore_map_lock();
     let mut map = load_restore_map(app);
     // Asked of the KEYS, not of the serial: `arm_perf_globals` can put an entry
     // on file holding nothing but the animation scales, and that entry says
@@ -1149,7 +1189,9 @@ pub fn adb_prepare_desktop(
     start_wmd(&app, &serial);
     // Read before writing: this is both the "was Samsung desktop mode already
     // on" answer and the snapshot Exit DeX restores from.
-    let before = read_desktop_globals(&app, &serial);
+    // Without that reading nothing is written either: there would be nothing on file to
+    // put back. The caller logs it and carries on without the profile.
+    let before = read_desktop_globals(&app, &serial)?;
     let already = before
         .get("force_desktop_mode_on_external_displays")
         .is_some_and(|v| v == "1");
@@ -1177,8 +1219,12 @@ pub fn adb_prepare_desktop(
     // The platform's navigation bar, off the desktop. Snapshot first — this is
     // the user's own setting on the phone's screen and it is put back on exit.
     let sec_before = read_desktop_secure(&app, &serial);
-    snapshot_desktop_secure(&app, &serial, &sec_before);
-    if let Err(e) = run_adb(
+    if let Ok(before) = &sec_before {
+        snapshot_desktop_secure(&app, &serial, before);
+    }
+    if let Err(e) = &sec_before {
+        log::warn!("{e} — leaving the navigation bar as it is");
+    } else if let Err(e) = run_adb(
         &app,
         &[
             "-s",
@@ -1193,13 +1239,23 @@ pub fn adb_prepare_desktop(
     } else {
         log::info!(
             "navigation bar policy: policy_control immersive.full=* (was {})",
-            sec_before.get("policy_control").map_or("?", String::as_str)
+            sec_before
+                .as_ref()
+                .ok()
+                .and_then(|m| m.get("policy_control"))
+                .map_or("?", String::as_str)
         );
     }
     // Read back rather than assume: on a managed or hardened device a
     // `settings put` is accepted and dropped, and every later symptom
     // (no freeform, launcher stuck fullscreen) points somewhere else.
-    let after = read_desktop_globals(&app, &serial);
+    let after = match read_desktop_globals(&app, &serial) {
+        Ok(after) => after,
+        Err(e) => {
+            log::warn!("{e} — cannot tell whether the desktop profile took");
+            return Ok(already);
+        }
+    };
     log::info!(
         "desktop profile now: {}",
         DESKTOP_GLOBALS
@@ -1209,6 +1265,21 @@ pub fn adb_prepare_desktop(
             .collect::<Vec<_>>()
             .join(" ")
     );
+    // MIUI and HyperOS drop every `settings put` from adb until a second developer switch
+    // is on, and say nothing: apps then open full screen instead of in windows.
+    if after.get("enable_freeform_support").map(String::as_str) != Some("1") {
+        log::warn!("enable_freeform_support did not take on {serial} — apps will not open in windows");
+        let _ = app.emit(
+            "mirror:notice",
+            serde_json::json!({
+                "sessionKey": format!("{serial}|desktop"),
+                "text": "This phone refused the setting that lets apps open in windows. On Xiaomi, Redmi \
+                         and POCO phones, open Developer options, turn on \u{201c}USB debugging (Security \
+                         settings)\u{201d}, then start the desktop again.",
+                "keepWindow": true,
+            }),
+        );
+    }
     // Worth its own line: this is the one whose failure looks like nothing at
     // all until the first click, and then looks like a frozen desktop.
     if after.get(TOUCH_GLOBAL).map(String::as_str) != Some("0") {
@@ -1393,6 +1464,7 @@ fn undo_pointer_speed_script(saved: &HashMap<String, String>) -> String {
 /// it back is worse than the setting not taking.
 fn arm_pointer_speed(app: &tauri::AppHandle, serial: &str) -> bool {
     let key = restore_key(app, serial);
+    let _lock = restore_map_lock();
     let mut map = load_restore_map(app);
     if map
         .get(&key)
@@ -1536,10 +1608,17 @@ pub fn undo_perf_globals(app: &tauri::AppHandle, serial: &str) -> String {
 /// permanent change.
 pub fn arm_perf_globals(app: &tauri::AppHandle, serial: &str) -> String {
     let key = restore_key(app, serial);
+    let _lock = restore_map_lock();
     let mut map = load_restore_map(app);
     let entry = map.entry(key).or_default();
     if PERF_GLOBALS.iter().any(|k| !entry.contains_key(*k)) {
-        let now = read_desktop_globals(app, serial);
+        let now = match read_desktop_globals(app, serial) {
+            Ok(now) => now,
+            Err(e) => {
+                log::warn!("{e} — leaving the animations as they are");
+                return "true".into();
+            }
+        };
         for key in PERF_GLOBALS {
             if entry.contains_key(key) {
                 continue;
@@ -1754,6 +1833,7 @@ pub fn restore_phone(app: &tauri::AppHandle, serial: &str) {
     // phone with nothing left that knows how to take it off.
     if undone {
         let key = restore_key(app, serial);
+        let _lock = restore_map_lock();
         let mut map = load_restore_map(app);
         // The phone's record, and any left under another of its serials from
         // before records were kept by phone: it is back to how it was, and
@@ -1766,12 +1846,18 @@ pub fn restore_phone(app: &tauri::AppHandle, serial: &str) {
         }
     }
 
+    // Only when it is this phone's: adb removes a forward by port, whichever phone it was
+    // for, and a desktop may already be up on another one.
     let forward = format!("tcp:{}", crate::wm::HOST_PORT);
-    let _ = run_adb_timeout(
-        app,
-        &["-s", serial, "forward", "--remove", &forward],
-        RESTORE_TIMEOUT,
-    );
+    let ours = run_adb_timeout(app, &["forward", "--list"], RESTORE_TIMEOUT)
+        .is_ok_and(|l| l.lines().any(|l| l.starts_with(&format!("{serial} {forward} "))));
+    if ours {
+        let _ = run_adb_timeout(
+            app,
+            &["-s", serial, "forward", "--remove", &forward],
+            RESTORE_TIMEOUT,
+        );
+    }
     // Same for the file service's reverse. Left behind it would point the
     // phone at a port this process no longer owns.
     let reverse = format!("tcp:{}", crate::files::DEVICE_PORT);
@@ -2963,6 +3049,7 @@ fn remember_notification_grant(app: &tauri::AppHandle, serial: &str, ours: bool)
 /// the record, so a "1" is always a grant not yet taken back.
 fn remember_grant(app: &tauri::AppHandle, serial: &str, key: &str, ours: bool) {
     let id = restore_key(app, serial);
+    let _lock = restore_map_lock();
     let mut map = load_restore_map(app);
     let entry = map.entry(id).or_default();
     if !ours && entry.contains_key(key) {

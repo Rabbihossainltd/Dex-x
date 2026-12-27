@@ -197,9 +197,11 @@ public class TaskManagerActivity extends Activity {
         OwnWindows.setListener(ownWindowsListener);
         IntentFilter filter = new IntentFilter(LauncherActivity.ACTION_RUNNING);
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(runningReceiver, filter, Context.RECEIVER_EXPORTED);
+            registerReceiver(runningReceiver, filter,
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS, null, Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(runningReceiver, filter);
+            registerReceiver(runningReceiver, filter,
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS, null);
         }
     }
 

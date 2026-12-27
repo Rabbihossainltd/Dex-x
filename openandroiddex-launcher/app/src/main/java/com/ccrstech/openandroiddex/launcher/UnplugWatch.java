@@ -162,7 +162,7 @@ final class UnplugWatch {
 
     /**
      * The only settings the PC ever arms — DESKTOP_GLOBALS, TOUCH_GLOBAL and
-     * PERF_GLOBALS in adb.rs, which this MUST match. All Settings.Global; the
+     * PERF_GLOBALS in adb.rs, which this MUST match. These are Settings.Global; the
      * pointer speed rides the same chain but is a system setting no app may
      * write, and is left for the computer.
      *
@@ -183,23 +183,32 @@ final class UnplugWatch {
                     "transition_animation_scale",
                     "animator_duration_scale"));
 
+    /** The same for Settings.Secure: DESKTOP_SECURE in adb.rs. */
+    private static final java.util.Set<String> ARMED_SECURE = new java.util.HashSet<>(
+            java.util.Arrays.asList(
+                    "policy_control",
+                    "immersive_mode_confirmations",
+                    "show_ime_with_hard_keyboard"));
+
     /**
-     * One step of the PC's undo, which is `settings put|delete global <key>
-     * [value]` with values of letters, digits and dots (adb.rs, restorable), for
-     * a key in {@link #ARMED_KEYS}. An app is refused the private system
+     * One step of the PC's undo, which is `settings put|delete global|secure <key>
+     * [value]` with values that hold no whitespace (adb.rs, restorable), for
+     * a key in {@link #ARMED_KEYS} or {@link #ARMED_SECURE}. An app is refused the private system
      * settings, pointer_speed among them, even holding WRITE_SECURE_SETTINGS.
      */
     private static boolean apply(ContentResolver cr, String[] w) {
         if (w.length < 4 || !"settings".equals(w[0])) return false;
-        if (!"global".equals(w[2])) return false;
+        boolean secure = "secure".equals(w[2]);
+        if (!secure && !"global".equals(w[2])) return false;
         String key = w[3];
-        if (!ARMED_KEYS.contains(key)) return false;
+        if (!(secure ? ARMED_SECURE : ARMED_KEYS).contains(key)) return false;
         if ("put".equals(w[1]) && w.length == 5) {
-            return Settings.Global.putString(cr, key, w[4]);
+            return secure ? Settings.Secure.putString(cr, key, w[4])
+                    : Settings.Global.putString(cr, key, w[4]);
         }
         if ("delete".equals(w[1]) && w.length == 4) {
             // Settings has no public delete; this is the provider call `settings delete` makes.
-            cr.call(Uri.parse("content://settings"), "DELETE_global", key, null);
+            cr.call(Uri.parse("content://settings"), secure ? "DELETE_secure" : "DELETE_global", key, null);
             return true;
         }
         return false;

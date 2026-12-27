@@ -128,6 +128,26 @@ still along the bottom of the desktop display.
 
 ---
 
+## Unreleased — the title bar that kept changing, the minimised window that vanished, and the audit
+
+Found by reading this code and AOSP's; no phone was attached, so nothing here has been
+watched on one. The rules with a test say so.
+
+| # | Reported | What was actually wrong | Fix |
+| --- | --- | --- | --- |
+| 1 | The title bar is not right | Our own 40 dp strip was read back as the platform's caption, so the bar changed renderer for as long as the window was open. | `WmClient` remembers which strips are ours (`Task.ourStrip`). `CaptionRuleTest` runs the loop: one strip, no release, no handover. |
+| 2 | A minimised app does not stay in the taskbar | The next poll dropped its record, a restart of the service lost it, and the minimise animation had shrunk the window itself. | The record is kept until the window is seen again, and `SHOW` gives the window its old rectangle back. |
+| 3 | Windows do not work on many Xiaomi phones | MIUI ignores `settings put` without "USB debugging (Security settings)", so freeform was never on, and nothing said so. On Android 11 the daemon could not list windows at all. | The setting is read back and the person is told which switch to turn on. The daemon uses Android 11's own calls. |
+| 4 | Audit: the phone's settings | A snapshot of a failed reading was restored over real values. | No snapshot and no write without a reading; the files are replaced whole. |
+| 5 | Audit: other apps on the phone | Any app could queue requests for the computer, or send the desktop its broadcasts. | Both ask for a permission only the shell and the launcher hold. |
+| 6 | Audit: the rendezvous server and pairing | A `null` message or a malformed request line stopped the server. A phone's user name went into the SSH config unchecked. A silent client held pairing. | Checked, refused, and given 20 seconds. |
+| 7 | Audit: a slow daemon | A command that timed out was sent again, so an app opened or a window closed twice. | Sent again only when the connection was dead. |
+| 8 | Audit: the keymapper | Unsaved edits were lost at the next render, two controls shared a finger, and mouse buttons did nothing. | Loaded once, one finger each, and mouse buttons play from the layout. |
+| 9 | Audit: files | "All files access" did not list the app. Files left out of a copy were not mentioned. Two uploads of one name wrote into one file. | The permission is declared, what was left out is said, and each upload has its own part file. |
+| 10 | Audit: the desktop | A new app was missing from the drawer until a restart. A small window moved the icons for good. "Try the full bar again" did nothing. | The launcher watches for installs, icons go back where they were put, and the button retries. |
+
+---
+
 ## v0.7.29 — the navigation bar, found by comparing two windows that already existed
 
 Asked to check again, and this time the answer was already in the file: the taskbar's overlay

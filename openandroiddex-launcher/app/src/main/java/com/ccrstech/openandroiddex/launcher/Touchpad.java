@@ -653,7 +653,7 @@ final class Touchpad implements TouchpadGestures.Listener {
             // Home key was pressed — this pad among them, which then puts itself away
             // (measured on a Galaxy A13).
             case "home":
-                app.sendBroadcast(new Intent(LauncherActivity.ACTION_GESTURE)
+                app.sendBroadcast(new Intent(LauncherActivity.ACTION_GESTURE_OWN)
                         .setPackage(app.getPackageName())
                         .putExtra("action", action));
                 break;

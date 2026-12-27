@@ -1200,10 +1200,13 @@ fn walk(root: &Path) -> Answer<Value> {
         // landed. The alternative is one unreadable folder deep in a tree
         // cancelling a copy the user already committed to.
         let Ok(entries) = fs::read_dir(&dir) else {
+            log::warn!("files: left {} out of a copy: it cannot be read", dir.display());
+            skipped += 1;
             continue;
         };
         for entry in entries.flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                skipped += 1;
                 continue;
             };
             // The same three skips `list` applies, so a folder copy carries
@@ -1212,7 +1215,10 @@ fn walk(root: &Path) -> Answer<Value> {
             if name.starts_with('.') || name.ends_with(".part") {
                 continue;
             }
-            let Ok(meta) = entry.metadata() else { continue };
+            let Ok(meta) = entry.metadata() else {
+                skipped += 1;
+                continue;
+            };
             if hidden(&meta) {
                 continue;
             }
@@ -1575,7 +1581,7 @@ fn put(
     done: &AtomicBool,
     args: &[&str],
 ) -> std::io::Result<()> {
-    let prepared = (|| -> Answer<(PathBuf, PathBuf, fs::File, u64)> {
+    let prepared = (|| -> Answer<((PathBuf, String), PathBuf, fs::File, u64)> {
         let target = checked(arg(args, 0)?)?;
         let size: u64 = arg(args, 1)?
             .parse()
@@ -1599,20 +1605,23 @@ fn put(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("upload");
-        let landed = parent.join(unique_name(parent, wanted));
-        let mut part = landed.clone().into_os_string();
-        part.push(".part");
+        // A part file of its own: two uploads of one name wrote into the same one.
+        static NEXT_PART: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let n = NEXT_PART.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut part = parent.join(unique_name(parent, wanted)).into_os_string();
+        part.push(format!(".{n}.part"));
         let part = PathBuf::from(part);
+        let landing = (parent.to_path_buf(), wanted.to_string());
         // Opened before the OK rather than after it. Once the phone hears OK
         // it streams the body, so a refusal sent after that is a line nobody
         // reads: this end closes with the body still arriving, the peer sees a
         // reset, and "denied" reaches the phone as "connection reset". A
         // write-protected folder is the common way to get here.
         let file = fs::File::create(&part).map_err(|e| Fault::io("could not write", &e))?;
-        Ok((landed, part, file, size))
+        Ok((landing, part, file, size))
     })();
 
-    let (landed, part, file, size) = match prepared {
+    let ((parent, wanted), part, file, size) = match prepared {
         Ok(v) => v,
         Err(fault) => return say(out, &fault.line(), done),
     };
@@ -1640,7 +1649,14 @@ fn put(
             return say(out, &Fault::io("could not write", &e).line(), done);
         }
     }
-    if let Err(e) = fs::rename(&part, &landed) {
+    // Named now, not when it began: another upload of the same name may have landed since,
+    // and a rename would replace it.
+    static LANDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let one = LANDING.lock().unwrap_or_else(|e| e.into_inner());
+    let landed = parent.join(unique_name(&parent, &wanted));
+    let moved = fs::rename(&part, &landed);
+    drop(one);
+    if let Err(e) = moved {
         let _ = fs::remove_file(&part);
         return say(out, &Fault::io("could not rename", &e).line(), done);
     }

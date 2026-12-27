@@ -425,6 +425,19 @@ public final class CaptionService extends AccessibilityService {
         return false;
     }
 
+    /** Look for a place to put the full bars again, as if every window had just opened. */
+    static void retryBars() {
+        CaptionService s = live;
+        if (s == null) return;
+        s.main.post(() -> {
+            s.unhostedSince.clear();
+            s.hostWaitSince.clear();
+            s.captionlessDisplays.clear();
+            s.main.removeCallbacks(s.reconcile);
+            s.main.post(s.reconcile);
+        });
+    }
+
     /** This one task has waited past the grace for a title bar — see {@link #stalled()}. */
     static boolean stalledTask(int taskId) {
         CaptionService s = live;

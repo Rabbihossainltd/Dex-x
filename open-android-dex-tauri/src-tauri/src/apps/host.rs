@@ -272,6 +272,7 @@ impl Server {
     /// Pin the phone's media to `to` — or, with None, let the phone choose again.
     pub fn route_audio(&self, to: Option<&Output>) -> Result<(), String> {
         let _one = self.asking.lock().unwrap();
+        self.forget_late_answers();
         let ask = match to {
             Some(o) => json!({"t": "audioRoute", "type": o.kind, "address": o.address}),
             None => json!({"t": "audioRoute", "clear": true}),
@@ -300,6 +301,7 @@ impl Server {
     /// Every app with a launcher entry, as the phone lists them.
     pub fn apps(&self) -> Result<Vec<Value>, String> {
         let _one = self.asking.lock().unwrap();
+        self.forget_late_answers();
         self.send(&json!({"t": "apps"}))?;
         let answers = self.answers.lock().unwrap();
         let until = Instant::now() + ANSWER_TIMEOUT;
@@ -315,6 +317,7 @@ impl Server {
     /// The phone's Linux apps, by way of the launcher: `{supported, installed, list}`.
     pub fn linux_apps(&self) -> Result<Value, String> {
         let _one = self.asking.lock().unwrap();
+        self.forget_late_answers();
         self.send(&json!({"t": "linuxApps"}))?;
         let answers = self.answers.lock().unwrap();
         let until = Instant::now() + ANSWER_TIMEOUT;
@@ -331,6 +334,7 @@ impl Server {
     /// here. The phone says if it cannot — its own desktop has Linux's windows.
     pub fn linux_run(&self, id: &str, w: u32, h: u32, dpi: u32) -> Result<(), String> {
         let _one = self.asking.lock().unwrap();
+        self.forget_late_answers();
         self.send(&json!({"t": "linuxRun", "id": id, "w": w, "h": h, "dpi": dpi}))?;
         let answers = self.answers.lock().unwrap();
         let until = Instant::now() + LINUX_RUN_TIMEOUT;
@@ -358,17 +362,30 @@ impl Server {
         self.icons_by("icons", "pkgs", pkgs, px, got)
     }
 
+    /// Drop whatever came after its question had given up: the next one would take it.
+    fn forget_late_answers(&self) {
+        let answers = self.answers.lock().unwrap();
+        while answers.try_recv().is_ok() {}
+    }
+
     fn icons_by(&self, kind: &str, key: &str, pkgs: &[String], px: u32, mut got: impl FnMut(String, Vec<u8>)) -> Result<(), String> {
         if pkgs.is_empty() {
             return Ok(());
         }
         let _one = self.asking.lock().unwrap();
+        self.forget_late_answers();
         self.send(&json!({"t": kind, key: pkgs, "px": px}))?;
         let answers = self.answers.lock().unwrap();
         let until = Instant::now() + ANSWER_TIMEOUT;
         loop {
             match answers.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Ok(Answer::Icon(pkg, png)) => got(pkg, png),
+                // Only what was asked for: one still coming from an earlier question that
+                // ran out of time is another app's icon, and it was stored as this one's.
+                Ok(Answer::Icon(pkg, png)) => {
+                    if pkgs.iter().any(|p| *p == pkg || pkg.strip_prefix("linux:") == Some(p)) {
+                        got(pkg, png)
+                    }
+                }
                 Ok(Answer::IconsDone) => return Ok(()),
                 Ok(Answer::Apps(_)) | Ok(Answer::Linux(_)) | Ok(Answer::LinuxRan(_)) | Ok(Answer::Routed(_)) => continue,
                 Err(_) => return Err("the phone did not send its icons".into()),

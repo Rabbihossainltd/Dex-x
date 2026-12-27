@@ -52,8 +52,10 @@ final class WebFiles {
     /** Biggest single upload we accept. Big enough for a film, bounded on purpose. */
     static final long MAX_UPLOAD = 8L * 1024 * 1024 * 1024;
 
-    static boolean hasAllFiles() {
-        return Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager();
+    static boolean hasAllFiles(Context ctx) {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        return ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     /**
@@ -76,6 +78,13 @@ final class WebFiles {
      *             own default — only the desktop can shape a freeform rect.
      */
     static void requestAllFiles(android.app.Activity act, android.os.Bundle opts) {
+        if (Build.VERSION.SDK_INT < 30) {
+            // Before Android 11 it is an ordinary permission, with a dialog of its own.
+            act.requestPermissions(new String[]{
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 0);
+            return;
+        }
         new android.app.AlertDialog.Builder(act)
                 .setTitle(act.getString(R.string.ln_shared_grant_title))
                 .setMessage(act.getString(R.string.ln_shared_grant_body))
@@ -148,7 +157,7 @@ final class WebFiles {
         try {
             out.put("path", dir.getAbsolutePath());
             out.put("root", root(ctx).getAbsolutePath());
-            out.put("granted", hasAllFiles());
+            out.put("granted", hasAllFiles(ctx));
             File parent = dir.getParentFile();
             File rootDir = root(ctx);
             boolean atRoot = dir.getAbsolutePath().equals(rootDir.getAbsolutePath());
@@ -203,7 +212,7 @@ final class WebFiles {
         String safe = safeName(name);
         File dir = new File(Web.DEF_UPLOAD_DIR);
         if (!dir.exists()) dir.mkdirs();
-        if (!hasAllFiles() || !dir.canWrite()) {
+        if (!hasAllFiles(ctx) || !dir.canWrite()) {
             return receiveViaMediaStore(ctx, safe, body, length, progress);
         }
         File target = unique(new File(dir, safe));
@@ -345,7 +354,7 @@ final class WebFiles {
      * from here would look exactly like that restart.
      */
     static void progress(Context ctx, String name, int pct) {
-        ctx.sendBroadcast(new Intent(LauncherActivity.ACTION_TRANSFER)
+        ctx.sendBroadcast(new Intent(LauncherActivity.ACTION_TRANSFER_OWN)
                 .setPackage(ctx.getPackageName())
                 .putExtra("name", b64(name))
                 .putExtra("dir", b64(Web.DEF_UPLOAD_DIR))
@@ -365,7 +374,7 @@ final class WebFiles {
      * than not raising a card at all.
      */
     static void finished(Context ctx, String dir, String name, String landedName, boolean ok) {
-        Intent i = new Intent(LauncherActivity.ACTION_TRANSFER)
+        Intent i = new Intent(LauncherActivity.ACTION_TRANSFER_OWN)
                 .setPackage(ctx.getPackageName())
                 .putExtra("name", b64(name))
                 .putExtra("dir", b64(dir))

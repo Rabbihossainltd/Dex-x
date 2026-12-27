@@ -231,6 +231,29 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await host2.connect('/signal');
     host2.send({ t: 'host', room: 'room-abc' });
     check('the phone can re-host its room', (await host2.next()).t === 'hosting');
+
+    // Reconnecting while the old socket still looks alive, into a room with nobody else in
+    // it: closing the old host empties the room, and the new one must still be in it.
+    const host3 = new Client();
+    await host3.connect('/signal');
+    host3.send({ t: 'host', room: 'room-abc' });
+    check('a second host takes the room over', (await host3.next()).t === 'hosting');
+    const late = new Client();
+    await late.connect('/signal');
+    late.send({ t: 'join', room: 'room-abc' });
+    check('and viewers find it there', (await late.next()).t === 'joined');
+    await host3.next();
+
+    late.send({ t: 'host', room: 'room-xyz' });
+    late.send({ t: 'ice', candidate: 'still a peer' });
+    check('a viewer cannot turn itself into a host', (await host3.next()).t === 'ice');
+
+    console.log('nothing a stranger sends stops the server');
+    late.send(null);
+    check('a request line URL cannot parse is refused', (await get('//')).status === 400);
+    check('and it is still serving', (await get('/ice')).status === 200);
+    late.close();
+    host3.close();
     host2.close();
 
     console.log(failures ? `\n${failures} FAILED` : '\nall checks passed');

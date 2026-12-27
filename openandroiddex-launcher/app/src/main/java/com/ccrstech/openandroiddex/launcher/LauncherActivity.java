@@ -190,6 +190,9 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
      * raises go straight from the PC to the window daemon, which is an order
      * of magnitude quicker and needs nothing from this process.
      */
+    /** The same two from inside this app, which the shell-only filters would refuse. */
+    static final String ACTION_GESTURE_OWN = "com.ccrstech.openandroiddex.launcher.GESTURE_OWN";
+    static final String ACTION_TRANSFER_OWN = "com.ccrstech.openandroiddex.launcher.TRANSFER_OWN";
     public static final String ACTION_GESTURE =
             "com.ccrstech.openandroiddex.launcher.GESTURE";
 
@@ -1373,11 +1376,21 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
         // the overlay app-op (see scheduleOverlayUpgrade).
         handler.postDelayed(this::maybeOfferHome, 1500);
         loadApps();
+        try {
+            getSystemService(android.content.pm.LauncherApps.class)
+                    .registerCallback(packageWatcher, handler);
+        } catch (Exception e) {
+            DexLog.warn("launcher", "cannot watch for installed apps: " + e);
+        }
+        // What the PC sends comes through its shell, which holds this; no other app on the
+        // phone does. The receivers have to be exported to hear it at all.
+        String shellOnly = android.Manifest.permission.WRITE_SECURE_SETTINGS;
         IntentFilter filter = new IntentFilter(ACTION_RUNNING);
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(runningReceiver, filter, Context.RECEIVER_EXPORTED);
+            registerReceiver(runningReceiver, filter, shellOnly, null,
+                    Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(runningReceiver, filter);
+            registerReceiver(runningReceiver, filter, shellOnly, null);
         }
         // Our own windows report themselves directly — no broadcast, they are
         // in this very process. Registering REPLACES any earlier listener, so a
@@ -1405,27 +1418,41 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
         }
         IntentFilter gestureFilter = new IntentFilter(ACTION_GESTURE);
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(gestureReceiver, gestureFilter, Context.RECEIVER_EXPORTED);
+            registerReceiver(gestureReceiver, gestureFilter, shellOnly, null,
+                    Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(gestureReceiver, gestureFilter);
+            registerReceiver(gestureReceiver, gestureFilter, shellOnly, null);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(gestureReceiver, new IntentFilter(ACTION_GESTURE_OWN),
+                    Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(gestureReceiver, new IntentFilter(ACTION_GESTURE_OWN));
         }
         // From the PC (adb), like the running-apps broadcast: exported.
         IntentFilter transferFilter = new IntentFilter(ACTION_TRANSFER);
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(transferReceiver, transferFilter, Context.RECEIVER_EXPORTED);
+            registerReceiver(transferReceiver, transferFilter, shellOnly, null,
+                    Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(transferReceiver, transferFilter);
+            registerReceiver(transferReceiver, transferFilter, shellOnly, null);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(transferReceiver, new IntentFilter(ACTION_TRANSFER_OWN),
+                    Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(transferReceiver, new IntentFilter(ACTION_TRANSFER_OWN));
         }
         // Also from the PC (adb), so exported for the same reason.
         IntentFilter filesFilter = new IntentFilter(ACTION_FILES);
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(filesReceiver, filesFilter, Context.RECEIVER_EXPORTED);
+            registerReceiver(filesReceiver, filesFilter, shellOnly, null,
+                    Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(filesReceiver, filesFilter);
+            registerReceiver(filesReceiver, filesFilter, shellOnly, null);
         }
         // And again, from the shell alone (see the receiver).
         IntentFilter defaultDensityFilter = new IntentFilter(ACTION_DEFAULT_DENSITY);
-        String shellOnly = android.Manifest.permission.WRITE_SECURE_SETTINGS;
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             registerReceiver(defaultDensityReceiver, defaultDensityFilter, shellOnly, null,
                     Context.RECEIVER_EXPORTED);
@@ -1614,6 +1641,12 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
         CaptionFallback.detach();
         PhoneKeeper.detach();
         super.onDestroy();
+        handler.removeCallbacks(appsChanged);
+        try {
+            getSystemService(android.content.pm.LauncherApps.class)
+                    .unregisterCallback(packageWatcher);
+        } catch (Exception ignored) {
+        }
         // Drops the sampler's view references. The gauge lives in the
         // activity's own view tree now, so it goes with the window either way.
         detachPerfGauge();
@@ -4906,6 +4939,7 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
             // Plain bars are already on screen; this only says so, and offers
             // the one thing that can bring the full ones back.
             b.setPositiveButton(getString(R.string.lx_hc_stall_retry), (d, w) -> {
+                CaptionService.retryBars();
                 Toast.makeText(this, getString(R.string.lx_hc_stall_asked), Toast.LENGTH_SHORT).show();
             });
         } else {
@@ -7229,6 +7263,45 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
         }
     }
 
+    /** What the drawer is showing results for, which a reload in the background keeps. */
+    private String query = "";
+    private final Runnable appsChanged = this::loadApps;
+    /** An app installed, updated or removed while the desktop is up. */
+    private final android.content.pm.LauncherApps.Callback packageWatcher =
+            new android.content.pm.LauncherApps.Callback() {
+                private void soon() {
+                    handler.removeCallbacks(appsChanged);
+                    handler.postDelayed(appsChanged, 800);
+                }
+
+                @Override
+                public void onPackageAdded(String pkg, android.os.UserHandle user) {
+                    soon();
+                }
+
+                @Override
+                public void onPackageRemoved(String pkg, android.os.UserHandle user) {
+                    soon();
+                }
+
+                @Override
+                public void onPackageChanged(String pkg, android.os.UserHandle user) {
+                    soon();
+                }
+
+                @Override
+                public void onPackagesAvailable(String[] pkgs, android.os.UserHandle user,
+                                                boolean replacing) {
+                    soon();
+                }
+
+                @Override
+                public void onPackagesUnavailable(String[] pkgs, android.os.UserHandle user,
+                                                  boolean replacing) {
+                    soon();
+                }
+            };
+
     private void loadApps() {
         PackageManager pm = getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -7242,7 +7315,7 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
                     new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name)));
         }
         allApps.sort((a, b) -> a.label.toString().compareToIgnoreCase(b.label.toString()));
-        filter("");
+        filter(query);
         refreshOpenApps();
         // desktop shortcuts are stored as components and resolved against this
         // list, so they can only be built once it exists
@@ -7254,6 +7327,7 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
     }
 
     private void filter(String query) {
+        this.query = query;
         shownApps.clear();
         String q = query.trim().toLowerCase(Locale.getDefault());
         for (AppEntry app : allApps) {

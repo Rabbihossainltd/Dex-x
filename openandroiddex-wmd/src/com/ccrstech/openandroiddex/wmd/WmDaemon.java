@@ -842,7 +842,7 @@ public final class WmDaemon {
                 // comes back the size of a taskbar tile.
                 Wm.TaskRec t = Wm.taskById(i(a, 1), i(a, 2));
                 Object wct = Wm.newTransaction();
-                if (a.length > 6) {
+                if (a.length > 7) {
                     Rect want = new Rect(i(a, 3), i(a, 4), i(a, 5), i(a, 6));
                     if (!want.isEmpty()) {
                         Rect app = new Rect(want);

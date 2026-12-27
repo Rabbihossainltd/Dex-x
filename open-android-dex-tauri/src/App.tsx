@@ -169,7 +169,14 @@ export default function App() {
    * quick-settings tile). Ids come from the launcher and only ever grow, so a
    * row seen twice costs nothing.
    */
-  const idleReqId = useRef(0);
+  /** Per phone: their request ids come from their own clocks. */
+  const idleReqId = useRef(new Map<string, number>());
+  /** The phone-side undo of the last session. A new launch waits for it. */
+  const teardown = useRef<Promise<unknown>>(Promise.resolve());
+  /** Goes up with every launch and every failure, so a superseded launch can tell. */
+  const launchSeq = useRef(0);
+  /** The phone has something to be told that the desktop would hide: keep this window up. */
+  const keepWindow = useRef(false);
   /**
    * The serial to launch on when more than one is ready. A phone that has just
    * been put on Wi-Fi is still on the cable too, and launching on the USB
@@ -316,8 +323,21 @@ export default function App() {
     };
   }, []);
 
+  /**
+   * Take the desktop profile back off the phone. After whatever is still putting it on,
+   * and after an earlier undo: run over either, the phone ends up with half of each.
+   */
+  const endDesktop = useCallback((serial: string) => {
+    teardown.current = Promise.all([teardown.current, prepareProfile.current])
+      .then(() => invoke("adb_end_desktop", { serial }))
+      .then(() => logInfo("exit: the phone is back to normal"))
+      .catch((e) => logWarn(`exit: the phone could not be fully restored — ${String(e)}`));
+  }, []);
+
   // ── Desktop launch pipeline ──
   const launch = useCallback(async (device: DeviceInfo, resume = false, mode: LaunchMode = "open") => {
+    const seq = ++launchSeq.current;
+    keepWindow.current = false;
     resumeLauncher.current = resume;
     armedRef.current = false;
     deployedFor.current = null;
@@ -332,6 +352,10 @@ export default function App() {
       `launch: ${deviceName(device)} (${device.serial}, ${device.connection}, ` +
         `Android ${device.androidVersion ?? "?"})`,
     );
+    // The last session may still be coming off the phone, and its last steps — force-stopping
+    // the launcher, killing the window daemon — would land on the desktop this one sets up.
+    await teardown.current;
+    if (seq !== launchSeq.current) return;
     try {
       // FIRED, NOT AWAITED. The profile is a chain of `settings` round trips —
       // measured at ~1.2s on a Redmi Note 7 over USB, because each `settings`
@@ -355,19 +379,26 @@ export default function App() {
       // below continues with the launcher deployment
     } catch (e) {
       logError(`launch: start_mirror failed — ${String(e)}`);
+      endDesktop(device.serial);
       setPhase({ kind: "connect", error: String(e) });
     }
-  }, []);
+  }, [endDesktop]);
 
   /** A launch that cannot continue: show why, and where the trace is. */
   const failLaunch = useCallback((message: string) => {
     setSwitching(false);
-    setPhase((p) =>
-      p.kind === "launching" || p.kind === "ready"
-        ? { kind: "connect", error: message }
-        : p,
-    );
-  }, []);
+    const now = phaseRef.current;
+    if (now.kind !== "launching" && now.kind !== "ready") return;
+    launchSeq.current++;
+    deployedFor.current = null;
+    // The session may still be there, streaming a desktop nothing is on, and the phone has
+    // the profile the launch put on it. Neither is anybody's to clean up after this.
+    const { serial } = now.device;
+    invoke("stop_mirror", { sessionKey: `${serial}|desktop` })
+      .catch(() => {})
+      .finally(() => endDesktop(serial));
+    setPhase({ kind: "connect", error: message });
+  }, [endDesktop]);
 
   // ── A session that reported it cannot start ──
   useEffect(() => {
@@ -378,6 +409,7 @@ export default function App() {
     const unNotice = listen<MirrorNotice>("mirror:notice", ({ payload }) => {
       logWarn(`launch: ${payload.text}`);
       setNotice(payload.text);
+      if (payload.keepWindow) keepWindow.current = true;
     });
     return () => {
       un.then((f) => f());
@@ -475,8 +507,8 @@ export default function App() {
           // one that can run it; consuming it here would be a request that
           // vanished between two readers.
           if (cmd !== "start") continue;
-          if (id <= idleReqId.current) continue;
-          idleReqId.current = id;
+          if (id <= (idleReqId.current.get(serial) ?? 0)) continue;
+          idleReqId.current.set(serial, id);
           ack = Math.max(ack, id);
           const now = phaseRef.current;
           if (now.kind === "boot" || now.kind === "connect" || now.kind === "ended") {
@@ -533,18 +565,28 @@ export default function App() {
       // makes one, and a new display is an empty one — the old one's windows
       // went with it. Put the launcher back on it, around the running one.
       logInfo(`launch: the desktop came back on display ${displayId} — putting the launcher back on it`);
-      invoke("adb_start_launcher", { serial: device.serial, displayId, resume: true })
-        .then(() => {
-          if (deployedFor.current !== displayId) return;
-          logInfo("launch: desktop ready again");
-        })
-        .catch((e) => {
-          if (deployedFor.current !== displayId) {
-            logInfo(`launch: ignoring stale reconnect failure for display ${displayId} (now on ${deployedFor.current})`);
-            return;
-          }
-          logError(`launch: could not put the launcher back — ${String(e)}`);
-        });
+      // Tried again: this runs seconds after the phone came back, which is when its adb
+      // is most likely to drop out once more, and nothing else would ask a second time.
+      const putBack = (triesLeft: number) => {
+        invoke("adb_start_launcher", { serial: device.serial, displayId, resume: true })
+          .then(() => {
+            if (deployedFor.current !== displayId) return;
+            logInfo("launch: desktop ready again");
+          })
+          .catch((e) => {
+            if (deployedFor.current !== displayId) {
+              logInfo(`launch: ignoring stale reconnect failure for display ${displayId} (now on ${deployedFor.current})`);
+              return;
+            }
+            logError(`launch: could not put the launcher back — ${String(e)}`);
+            if (triesLeft > 0) {
+              setTimeout(() => {
+                if (deployedFor.current === displayId) putBack(triesLeft - 1);
+              }, 3000);
+            }
+          });
+      };
+      putBack(3);
       return;
     }
     sawDesktop.current = true;
@@ -572,7 +614,9 @@ export default function App() {
         // window" report. Hidden, there is exactly one window on screen until
         // the session ends (this one comes back with the connect screen) or the
         // user starts the app again, which single-instance turns into a show.
-        setTimeout(() => appWindow.hide().catch(() => {}), 1400);
+        setTimeout(() => {
+          if (!keepWindow.current) appWindow.hide().catch(() => {});
+        }, 1400);
       })
       .catch((e) => {
         // A scrcpy reconnect (for example right after `adb install` restarts
@@ -596,13 +640,12 @@ export default function App() {
           return;
         }
         logError(`launch: launcher deployment failed — ${String(e)}`);
-        invoke("stop_mirror", { sessionKey: key }).catch(() => {});
         // The guidance errors out of install_launcher are paragraphs whose
         // first line is written to stand on its own: the screen makes that
         // line its sentence and sets the rest out underneath, line breaks kept.
-        setPhase({ kind: "connect", error: String(e) });
+        failLaunch(String(e));
       });
-  }, [phase, sessions]);
+  }, [phase, sessions, failLaunch]);
 
   // ── Restart requested from the in-desktop Settings window ──
   // Stream settings (resolution, codec, bit rate, clipboard sync) are command
@@ -706,13 +749,12 @@ export default function App() {
       // However the session ended, the phone is left with a desktop profile on
       // it — freeform windowing, a relaxed hidden-API policy, our accessibility
       // service and the window daemon. Take all of it back off.
-      invoke("adb_end_desktop", { serial: phase.device.serial })
-        .then(() => logInfo("exit: the phone is back to normal"))
-        .catch((e) => logWarn(`exit: the phone could not be fully restored — ${String(e)}`));
+      deployedFor.current = null;
+      endDesktop(phase.device.serial);
       appWindow.show().catch(() => {});
       appWindow.setFocus().catch(() => {});
     }
-  }, [phase, sessions, launch, failLaunch, say]);
+  }, [phase, sessions, launch, failLaunch, endDesktop, say]);
 
   // ── Help ──
   const [diagBusy, setDiagBusy] = useState(false);

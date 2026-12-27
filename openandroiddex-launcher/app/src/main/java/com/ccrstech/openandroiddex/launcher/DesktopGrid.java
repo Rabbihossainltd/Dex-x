@@ -71,6 +71,9 @@ class DesktopGrid extends ViewGroup {
     static final class Item {
         final LauncherActivity.AppEntry app;
         int col, row;
+        /** The cell the user put it in, kept while this grid has no room for it there. */
+        int homeCol, homeRow;
+        boolean displaced;
         View view;
 
         Item(LauncherActivity.AppEntry app, int col, int row) {
@@ -84,6 +87,9 @@ class DesktopGrid extends ViewGroup {
     static final class WidgetItem {
         final int appWidgetId;
         int col, row;
+        /** As {@link Item#homeCol}. */
+        int homeCol, homeRow;
+        boolean displaced;
         /** Block actually laid out on THIS grid — base, clamped by reflow. */
         int spanW, spanH;
         /**
@@ -422,8 +428,21 @@ class DesktopGrid extends ViewGroup {
      * them.
      */
     private void reflow() {
+        // From where the user put them, not from where the last small grid did: this is
+        // what brings the layout back when the window grows again.
+        for (Item it : items) {
+            if (!it.displaced) continue;
+            it.displaced = false;
+            it.col = it.homeCol;
+            it.row = it.homeRow;
+        }
+        for (WidgetItem w : widgets) {
+            if (!w.displaced) continue;
+            w.displaced = false;
+            w.col = w.homeCol;
+            w.row = w.homeRow;
+        }
         boolean[] used = new boolean[Math.max(1, cols * rows)];
-        boolean widgetsMoved = false;
         List<WidgetItem> homelessW = new ArrayList<>();
         for (WidgetItem w : widgets) {
             // effective span at THIS grid, never persisted — coming back to a
@@ -437,6 +456,9 @@ class DesktopGrid extends ViewGroup {
             markRegion(used, w.col, w.row, w.spanW, w.spanH);
         }
         for (WidgetItem w : homelessW) {
+            w.displaced = true;
+            w.homeCol = w.col;
+            w.homeRow = w.row;
             int col = Math.max(0, Math.min(w.col, cols - w.spanW));
             int row = Math.max(0, Math.min(w.row, rows - w.spanH));
             int[] slot = findSlot(used, w.spanW, w.spanH, col, row);
@@ -449,9 +471,7 @@ class DesktopGrid extends ViewGroup {
                 w.row = slot[1];
             }
             markRegion(used, w.col, w.row, w.spanW, w.spanH);
-            widgetsMoved = true;
         }
-        if (widgetsMoved) saveWidgets();
 
         List<Item> homeless = new ArrayList<>();
         for (Item it : items) {
@@ -468,6 +488,9 @@ class DesktopGrid extends ViewGroup {
         }
         if (homeless.isEmpty()) return;
         for (Item it : homeless) {
+            it.displaced = true;
+            it.homeCol = it.col;
+            it.homeRow = it.row;
             int col = Math.max(0, Math.min(it.col, cols - 1));
             int row = Math.max(0, Math.min(it.row, rows - 1));
             int slot = nearestFree(used, col, row);
@@ -481,7 +504,6 @@ class DesktopGrid extends ViewGroup {
             it.col = slot % cols;
             it.row = slot / cols;
         }
-        save();
     }
 
     // ── persistence ──
@@ -491,8 +513,8 @@ class DesktopGrid extends ViewGroup {
         for (Item it : items) {
             if (sb.length() > 0) sb.append('|');
             sb.append(it.app.component.flattenToString())
-                    .append(':').append(it.col)
-                    .append(':').append(it.row);
+                    .append(':').append(it.displaced ? it.homeCol : it.col)
+                    .append(':').append(it.displaced ? it.homeRow : it.row);
         }
         host.getSharedPreferences(LauncherActivity.PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_ITEMS, sb.toString()).apply();
@@ -503,8 +525,8 @@ class DesktopGrid extends ViewGroup {
         for (WidgetItem w : widgets) {
             if (sb.length() > 0) sb.append('|');
             sb.append(w.appWidgetId)
-                    .append(':').append(w.col)
-                    .append(':').append(w.row)
+                    .append(':').append(w.displaced ? w.homeCol : w.col)
+                    .append(':').append(w.displaced ? w.homeRow : w.row)
                     .append(':').append(w.baseSpanW)
                     .append(':').append(w.baseSpanH);
         }
@@ -956,10 +978,12 @@ class DesktopGrid extends ViewGroup {
                 markSettle(other.view);
                 other.col = existing.col;
                 other.row = existing.row;
+                other.displaced = false;
             }
             markSettle(existing.view);
             existing.col = col;
             existing.row = row;
+            existing.displaced = false;
             save();
             requestLayout();
             return true;
@@ -1234,6 +1258,7 @@ class DesktopGrid extends ViewGroup {
                 && regionFree(occupancy(null, w), targetCol, targetRow, w.spanW, w.spanH)) {
             w.col = targetCol;
             w.row = targetRow;
+            w.displaced = false;
             saveWidgets();
         }
         markSettle(w.view);
@@ -1395,6 +1420,7 @@ class DesktopGrid extends ViewGroup {
         markSettle(w.view);
         w.col = pendCol;
         w.row = pendRow;
+        w.displaced = false;
         w.spanW = pendSpanW;
         w.spanH = pendSpanH;
         // a resize is the user restating what size this widget SHOULD be
@@ -1440,9 +1466,11 @@ class DesktopGrid extends ViewGroup {
                 markSettle(other.view);
                 other.col = fromCol;
                 other.row = fromRow;
+                other.displaced = false;
             }
             it.col = targetCol;
             it.row = targetRow;
+            it.displaced = false;
             save();
         }
         markSettle(it.view);

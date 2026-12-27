@@ -801,12 +801,18 @@ final class WmClient {
      */
     private synchronized String request(String command) {
         String reply = attempt(command);
-        if (reply != null) return reply;
+        // Not after a timeout. A daemon that is slow has the command and will run it, so
+        // sending it again closes a second window, or launches an app twice.
+        if (reply != null || timedOut) return reply;
         close();
         return attempt(command);
     }
 
+    /** The last attempt was sent and got no answer in time: it may still run. */
+    private boolean timedOut;
+
     private String attempt(String command) {
+        timedOut = false;
         if (!connect()) return null;
         try {
             out.println(command);
@@ -817,6 +823,10 @@ final class WmClient {
             String reply = in.readLine();
             if (reply == null) close();     // EOF: peer is gone
             return reply;
+        } catch (java.net.SocketTimeoutException e) {
+            timedOut = true;
+            close();
+            return null;
         } catch (Exception e) {
             close();
             return null;

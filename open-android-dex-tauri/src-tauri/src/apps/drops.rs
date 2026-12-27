@@ -141,6 +141,15 @@ pub fn send(
             note(Note { text: "Only files and folders can be dropped here".into(), busy: false, failed: true });
             return;
         }
+        // What was left out belongs in the last line said: "12 files are in Downloads" of a
+        // folder of 14 reads as all of it.
+        let note = move |n: Note| {
+            if n.busy || skipped == 0 {
+                return note(n);
+            }
+            let left = if skipped == 1 { "1 item was".into() } else { format!("{skipped} items were") };
+            note(Note { text: format!("{}. {left} left out", n.text), failed: true, ..n });
+        };
         let _one = sending().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // A folder is no app's to take: a drop with one goes to Download, all of it.
         let on = on.filter(|_| items.iter().all(|i| i.dir.is_empty()));

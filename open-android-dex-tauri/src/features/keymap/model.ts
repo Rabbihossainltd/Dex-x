@@ -71,12 +71,18 @@ export function joystickOffset(
   };
 }
 
-export function nextFreeSlot(nodes: KeymapNode[]): number {
+/** The key name of a mouse button, as profiles store it; null for one they do not have. */
+export function mouseCode(button: number): string | null {
+  return button === 0 ? "MouseLeft" : button === 2 ? "MouseRight" : null;
+}
+
+/** A finger nobody has, or null: two controls on one finger let go of each other. */
+export function nextFreeSlot(nodes: KeymapNode[]): number | null {
   const used = new Set(nodes.map((n) => n.slot));
   for (let i = 0; i < 10; i++) {
     if (!used.has(i)) return i;
   }
-  return nodes.length % 10;
+  return null;
 }
 
 export function formatKeyBadge(code: string): string {

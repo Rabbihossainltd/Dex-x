@@ -1646,7 +1646,11 @@ async fn pair_one(shared: &Shared, keys: &PairKeys, conn: Connection, until: u64
     let (mut send, mut recv) = tokio::time::timeout(Duration::from_secs(20), conn.accept_bi())
         .await
         .context("no stream")??;
-    let req: PairRequest = proto::read_frame(&mut recv).await?;
+    // One computer is heard at a time, so one that opens a stream and says nothing would
+    // hold the code's whole life.
+    let req: PairRequest = tokio::time::timeout(Duration::from_secs(20), proto::read_frame(&mut recv))
+        .await
+        .context("no request")??;
 
     // The computer is whoever signed for this endpoint, when it says so — and
     // the endpoint itself otherwise. Either way it is an identity the QUIC

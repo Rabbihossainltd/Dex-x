@@ -1438,13 +1438,21 @@ fn load(app: &tauri::AppHandle) -> Vec<KnownDevice> {
         .unwrap_or_default()
 }
 
+/// Held across every load-change-save of the list.
+fn list_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn save(app: &tauri::AppHandle, list: &[KnownDevice]) {
     let Some(path) = store_path(app) else { return };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_string_pretty(list) {
-        let _ = std::fs::write(path, json);
+        if let Err(e) = crate::adb::write_atomic(&path, json.as_bytes()) {
+            log::warn!("wireless: could not save the known phones: {e}");
+        }
     }
 }
 
@@ -1455,6 +1463,7 @@ fn save(app: &tauri::AppHandle, list: &[KnownDevice]) {
 /// is how a saved list turns into a list of every address a phone has ever
 /// had.
 fn remember(app: &tauri::AppHandle, device: KnownDevice) {
+    let _lock = list_lock();
     let mut list = load(app);
     list.retain(|d| {
         let same_hardware = match (&d.hardware_serial, &device.hardware_serial) {
@@ -1484,6 +1493,7 @@ pub fn wireless_known(app: tauri::AppHandle) -> Result<Vec<KnownDevice>, String>
 
 #[tauri::command(async)]
 pub fn wireless_forget(app: tauri::AppHandle, address: String) -> Result<(), String> {
+    let _lock = list_lock();
     let mut list = load(&app);
     let before = list.len();
     list.retain(|d| d.address != address);
@@ -1573,6 +1583,7 @@ fn reconnect_where(app: &tauri::AppHandle, keep: impl Fn(&KnownDevice) -> bool) 
 /// A remembered phone answered somewhere other than its saved address: the
 /// saved list follows it.
 fn moved_saved(app: &tauri::AppHandle, saved: &str, now: &str) {
+    let _lock = list_lock();
     let mut list = load(app);
     if let Some(entry) = list.iter_mut().find(|d| d.address == saved) {
         entry.address = now.to_string();

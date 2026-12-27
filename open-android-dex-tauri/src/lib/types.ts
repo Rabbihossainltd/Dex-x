@@ -159,6 +159,8 @@ export interface MirrorFailure {
 export interface MirrorNotice {
   sessionKey: string;
   text: string;
+  /** Something the person has to do: this window stays up beside the desktop to say it. */
+  keepWindow?: boolean;
 }
 
 // ── Phone Linux over SSH (remote.rs) ────────────────────────────────────
