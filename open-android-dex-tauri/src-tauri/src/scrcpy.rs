@@ -3962,6 +3962,19 @@ impl Enforcer {
                 }
             }
         }
+        // HyperOS takes the overlay permission back about a second after an install, which
+        // is after the deploy has read it back as granted. The taskbar and the app drawer
+        // are then hidden with their windows still up; the grant shows them again.
+        if self.ticks % ARM_EVERY_TICKS == ARM_EVERY_TICKS / 2
+            && self
+                .run(&keep_overlay_command())
+                .is_some_and(|o| o.contains("regranted"))
+        {
+            log::warn!(
+                "freeform-enforcer [{}] the phone had taken the overlay permission back — granted again",
+                self.key
+            );
+        }
         // grep on the device: the full dump is hundreds of KB and shipping
         // it 5x/second would dominate the tick; the parser only needs these
         // four line shapes. Measured ~70ms — the launcher's request queue is
@@ -3987,6 +4000,12 @@ impl Enforcer {
         self.broadcast(&tasks);
         self.transfer_pass();
     }
+}
+
+/// Grants the launcher's overlay permission if the phone has withdrawn it, and says so.
+fn keep_overlay_command() -> String {
+    let op = format!("{} SYSTEM_ALERT_WINDOW", crate::adb::LAUNCHER_PACKAGE);
+    format!("appops get {op} | grep -q allow || {{ appops set {op} allow; echo regranted; }}")
 }
 
 /// The session's virtual display and its density, or None once the session

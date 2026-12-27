@@ -1457,6 +1457,7 @@ public class FileTransferActivity extends Activity {
                     .invoke(opts, 5 /* WINDOWING_MODE_FREEFORM */);
         } catch (Exception ignored) {
         }
+        LauncherActivity.fullSizeFreeform(opts);
         WebFiles.requestAllFiles(this, opts.toBundle());
     }
 

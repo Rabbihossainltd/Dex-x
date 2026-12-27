@@ -368,6 +368,18 @@ const DEVICE_PROBES: &[(&str, &str)] = &[
         "dumpsys activity activities | grep -E 'Display #|\\* Task\\{' | head -80",
     ),
     (
+        // A phone that draws a window at a scale of its own puts it somewhere other than
+        // the bounds everything here goes by (HyperOS, 0.7), and only it can say so.
+        "windows as the phone keeps them",
+        "CLASSPATH=/data/local/tmp/wmd.dex app_process /system/bin \
+         com.ccrstech.openandroiddex.wmd.Probe vendor 2>&1 | head -150",
+    ),
+    (
+        "windows as the phone draws them",
+        "dumpsys window windows | grep -E 'Window #|mDisplayId=|mAppOp=|mAppOpVisibility|\
+         mFrame=|frame=|mGlobalScale=|isOnScreen=|isVisible=' | head -300",
+    ),
+    (
         "launcher package",
         "dumpsys package com.ccrstech.openandroiddex.launcher | \
          grep -E 'versionName|versionCode|firstInstallTime|lastUpdateTime|signatures' | head -10",

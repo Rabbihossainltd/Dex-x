@@ -7179,7 +7179,26 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
                     .invoke(opts, 5 /* WINDOWING_MODE_FREEFORM */);
         } catch (Exception ignored) {
         }
+        fullSizeFreeform(opts);
         return opts;
+    }
+
+    /**
+     * Ask HyperOS for a window at its real size.
+     *
+     * It lays a freeform app out larger and draws it at 0.7, so the window on screen is
+     * not the rect every title bar and resize edge here is placed by. The scale is a
+     * launch option on Xiaomi's build alone; elsewhere the lookup finds nothing.
+     */
+    static void fullSizeFreeform(ActivityOptions opts) {
+        try {
+            Object extra = ActivityOptions.class.getMethod("getActivityOptionsInjector").invoke(opts);
+            extra.getClass().getMethod("setFreeformScale", float.class).invoke(extra, 1f);
+        } catch (NoSuchMethodException notXiaomi) {
+            // every other phone
+        } catch (Throwable t) {
+            DexLog.warn("launch", "could not ask for a full-size window", t);
+        }
     }
 
     private ActivityOptions shapeForDesktop(ActivityOptions opts, Rect bounds) {
