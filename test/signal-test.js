@@ -5,8 +5,10 @@
 // server's own frame handling rather than a library's.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 
 const SERVER = path.join(__dirname, '..', 'openandroiddex-signal', 'server.js');
@@ -133,10 +135,17 @@ function get(path_) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
+  // A page of the test's own: the viewer's is not in this repository.
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-signal-'));
+  const pages = path.join(site, 'public');
+  fs.mkdirSync(pages);
+  fs.writeFileSync(path.join(pages, 'index.html'), '<title>Open Android DeX</title>');
+  fs.writeFileSync(path.join(site, 'secret.txt'), 'outside the page');
   const server = spawn(process.execPath, [SERVER], {
     env: Object.assign({}, process.env, {
       PORT: String(PORT),
       HOST: '127.0.0.1',
+      PUBLIC_DIR: pages,
       TURN_URL: 'turn:turn.example.com:3478',
       TURN_SECRET: 'test-secret',
       STUN_URL: 'stun:stun.example.com:3478',
@@ -151,9 +160,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
     console.log('http');
     const page = await get('/');
-    check('serves the viewer page', page.status === 200 && page.body.includes('Open Android DeX'),
-      page.status);
-    const traversal = await get('/../../server.js');
+    check('serves the viewer page', page.status === 200 && page.body.includes('Open Android DeX')
+      && page.headers['content-type'].startsWith('text/html'), page.status);
+    const traversal = await get('/../secret.txt');
     check('refuses a traversal', traversal.status === 404 || traversal.status === 403,
       traversal.status);
     const ice = await get('/ice');
@@ -262,6 +271,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     console.log('\nFAILED: ' + e.message);
   } finally {
     server.kill();
+    fs.rmSync(site, { recursive: true, force: true });
     // The port must be free again for the next run.
     await wait(200);
     process.exit(failures ? 1 : 0);
