@@ -1,14 +1,16 @@
-name: Dex-X — APK + Windows EXE
+name: Dex-X — APK + Windows EXE + Linux DEB
 
 # Everything the user downloads, built from whatever is on main.
 #
-# Two products, one run:
-#   * Dex-X-launcher.apk  — the phone half. Sideload it and the launcher IS the
-#     desktop (on the phone's screen, on a monitor, or inside Samsung DeX).
+# Three products, one run:
+#   * Dex-X-launcher.apk       — the phone half. Sideload it and the launcher IS
+#     the desktop (on the phone's screen, on a monitor, or inside Samsung DeX).
 #     Signed with the committed debug key, so it installs OVER the previous
 #     build instead of fighting its signature.
-#   * Dex-X-windows.zip   — the PC half: the portable exe and its resources,
+#   * Dex-X-windows            — the Windows PC half: portable zip + NSIS setup,
 #     with the launcher APK and the wmd daemon already inside it.
+#   * Dex-X-linux-deb          — the Ubuntu/Debian PC half (.deb), with Linux
+#     scrcpy/adb, the launcher APK, and the wmd daemon bundled inside it.
 #
 # No release, no tag, no version bump: a push builds, and the files sit on the
 # run's page as artifacts. That is deliberate — a version bump on every push
@@ -30,6 +32,7 @@ env:
   # licence, and the build script enforces its own copy of this number.
   SCRCPY_VERSION: "5.0.1"
   SCRCPY_SHA256_WIN64: "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5"
+  SCRCPY_SHA256_LINUX_X64: "9f969d30cc574816077edecda65719c1c70b0aee1df1ba5fa00779ac07b8fd6e"
 
 jobs:
   # ── the phone side, and the payloads the PC build needs ───────────────────
@@ -263,5 +266,109 @@ jobs:
         with:
           name: Dex-X-windows
           path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+  # ── the Linux (.deb) side ─────────────────────────────────────────────────
+  linux:
+    name: Linux deb
+    needs: payloads
+    runs-on: ubuntu-latest
+    env:
+      SKIP_LAUNCHER_APK: "1"
+      SKIP_WMD_DEX: "1"
+      SKIP_SCRCPY_SERVER: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libgtk-3-dev \
+            libxdo-dev \
+            libssl-dev \
+            libudev-dev \
+            libcap-dev \
+            patchelf \
+            build-essential \
+            curl \
+            file
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: open-android-dex-tauri/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: open-android-dex-tauri/src-tauri
+
+      - name: Install frontend dependencies
+        working-directory: open-android-dex-tauri
+        run: npm ci
+
+      - name: Fetch Linux scrcpy + adb
+        run: |
+          set -euo pipefail
+          BIN="open-android-dex-tauri/src-tauri/resources/bin"
+          TAR="${RUNNER_TEMP}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
+          URL="https://github.com/Genymobile/scrcpy/releases/download/v${SCRCPY_VERSION}/scrcpy-linux-x86_64-v${SCRCPY_VERSION}.tar.gz"
+          mkdir -p "$BIN"
+          echo "Downloading $URL"
+          curl -fSL -o "$TAR" "$URL"
+          echo "${SCRCPY_SHA256_LINUX_X64}  ${TAR}" | sha256sum -c -
+          tar -xzf "$TAR" -C "$BIN" --strip-components=1
+          chmod +x "$BIN/adb" "$BIN/scrcpy"
+
+      - name: Download phone payloads
+        uses: actions/download-artifact@v4
+        with:
+          name: phone-payloads
+          path: open-android-dex-tauri/src-tauri/resources/bin
+
+      - name: Verify bundled Linux binaries
+        run: |
+          set -euo pipefail
+          BIN="open-android-dex-tauri/src-tauri/resources/bin"
+          for f in adb scrcpy scrcpy-server openandroiddex-launcher.apk openandroiddex-wmd.dex; do
+            test -s "$BIN/$f" || { echo "::error::missing $BIN/$f"; exit 1; }
+          done
+          grep -qF "scrcpy ${SCRCPY_VERSION}" open-android-dex-tauri/src-tauri/resources/THIRD_PARTY_LICENSES.md || {
+            echo "::error::THIRD_PARTY_LICENSES.md does not mention scrcpy ${SCRCPY_VERSION}"
+            exit 1
+          }
+          ls -lh "$BIN"
+
+      - name: Build the .deb package
+        working-directory: open-android-dex-tauri
+        run: npx tauri build --bundles deb
+
+      - name: Stage the .deb package
+        run: |
+          set -euo pipefail
+          DEB_DIR="open-android-dex-tauri/src-tauri/target/release/bundle/deb"
+          mkdir -p dist-linux
+          DEB="$(find "$DEB_DIR" -maxdepth 1 -name '*.deb' | head -n 1)"
+          test -n "$DEB" || { echo "::error::no .deb produced in $DEB_DIR"; exit 1; }
+          # Clean hyphenated name without '~' so downloads never choke on URL encoding.
+          cp "$DEB" "dist-linux/Dex-X-linux-amd64.deb"
+          sha256sum "dist-linux/Dex-X-linux-amd64.deb" > "dist-linux/SHA256SUMS.txt"
+          ls -lh dist-linux
+          dpkg-deb -I "dist-linux/Dex-X-linux-amd64.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dex-X-linux-deb
+          path: dist-linux/*
           if-no-files-found: error
           retention-days: 30
