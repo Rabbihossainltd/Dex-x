@@ -258,6 +258,47 @@ impl WmClient {
         self.ok("HOME")
     }
 
+    // ── Gaming multi-touch & keymap helpers (wmd GameTouch, PC_ONLY) ───────
+
+    pub fn game_touch(&self, display: i32, slot: u8, action: &str, x: f32, y: f32) -> bool {
+        if slot >= 10 || !x.is_finite() || !y.is_finite() {
+            return false;
+        }
+        let act = match action {
+            "down" | "move" | "up" => action,
+            _ => return false,
+        };
+        self.ok(&format!("GTOUCH {display} {slot} {act} {x:.1} {y:.1}"))
+    }
+
+    pub fn game_release_all(&self, display: i32) -> bool {
+        self.ok(&format!("GRELEASE {display}"))
+    }
+
+    pub fn game_key(&self, display: i32, keycode: i32, down: bool) -> bool {
+        if keycode <= 0 {
+            return false;
+        }
+        let dir = if down { "down" } else { "up" };
+        self.ok(&format!("GKEY {display} {keycode} {dir}"))
+    }
+
+    pub fn display_size(&self, display: i32) -> Option<(i32, i32)> {
+        let reply = self.request(&format!("GSIZE {display}"))?;
+        let mut parts = reply.strip_prefix("OK ")?.split_whitespace();
+        let w: i32 = parts.next()?.parse().ok()?;
+        let h: i32 = parts.next()?.parse().ok()?;
+        (w > 0 && h > 0).then_some((w, h))
+    }
+
+    pub fn top_package(&self, display: i32) -> Option<String> {
+        let reply = self.request(&format!("TOP {display}"))?;
+        let mut parts = reply.strip_prefix("OK ")?.split_whitespace();
+        let task_id: i32 = parts.next()?.parse().ok()?;
+        let pkg = parts.next()?;
+        (task_id > 0 && pkg != "-").then(|| pkg.to_string())
+    }
+
     /// Close the front-most app window, launcher excepted, without the task API.
     pub fn close_top(&self) -> bool {
         self.ok("CLOSETOP")

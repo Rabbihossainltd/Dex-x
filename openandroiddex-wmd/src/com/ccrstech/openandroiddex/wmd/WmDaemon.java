@@ -158,6 +158,7 @@ public final class WmDaemon {
             // client went away mid-command; per-connection state dies with it
         } finally {
             PadPointer.dropOwnedBy(socket);
+            GameTouch.dropOwnedBy(socket);
         }
     }
 
@@ -181,7 +182,8 @@ public final class WmDaemon {
      * for them, and a guest that could ack would make taskbar presses vanish.
      */
     private static final java.util.Set<String> PC_ONLY =
-            new java.util.HashSet<>(java.util.Arrays.asList("ARM", "REQGET", "REQACK"));
+            new java.util.HashSet<>(java.util.Arrays.asList(
+                    "ARM", "REQGET", "REQACK", "GTOUCH", "GRELEASE", "GKEY"));
 
     /** The launcher's app id, once looked up; -1 before that. See isLauncher. */
     private static volatile int launcherAppId = -1;
@@ -1176,6 +1178,63 @@ public final class WmDaemon {
                     return;
                 }
                 out.println("OK -1 -");
+                return;
+            }
+
+            // ── gaming multi-touch & holdable keys (PC_ONLY, see GameTouch) ──────
+
+            case "GTOUCH": {
+                // "GTOUCH <display> <slot 0..9> <down|move|up> <x> <y>"
+                int d = i(a, 1);
+                int slot = i(a, 2);
+                String act = a.length > 3 ? a[3] : "";
+                float x = f(a, 4);
+                float y = f(a, 5);
+                if (d < 0 || !Float.isFinite(x) || !Float.isFinite(y)) {
+                    out.println("ERR bad touch args");
+                    return;
+                }
+                GameTouch.touch(conn, d, slot, act, x, y);
+                out.println("OK");
+                return;
+            }
+
+            case "GRELEASE": {
+                // "GRELEASE <display>" — lift all active gaming fingers & held keys immediately.
+                int d = i(a, 1);
+                if (d < 0) {
+                    out.println("ERR bad display");
+                    return;
+                }
+                GameTouch.releaseAll(d);
+                out.println("OK");
+                return;
+            }
+
+            case "GKEY": {
+                // "GKEY <display> <keycode> <down|up>"
+                int d = i(a, 1);
+                int code = i(a, 2);
+                boolean down = a.length > 3 && "down".equalsIgnoreCase(a[3]);
+                if (d < 0 || code <= 0 || code > android.view.KeyEvent.getMaxKeyCode()) {
+                    out.println("ERR bad key args");
+                    return;
+                }
+                giveKeyboard(d);
+                GameTouch.key(conn, d, code, down);
+                out.println("OK");
+                return;
+            }
+
+            case "GSIZE": {
+                // "GSIZE <display>" -> OK <width> <height>
+                int d = i(a, 1);
+                int[] sz = GameTouch.displaySize(d);
+                if (sz == null) {
+                    out.println("ERR no display size");
+                    return;
+                }
+                out.println("OK " + sz[0] + " " + sz[1]);
                 return;
             }
 

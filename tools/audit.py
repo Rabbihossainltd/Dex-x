@@ -657,8 +657,19 @@ versions = {
     "package-lock.json": re.search(r'"version": "([\d.]+)"', lock).group(1),
 }
 check("version: all five files agree", len(set(versions.values())) == 1, str(versions))
+major, minor, patch = (int(p) for p in vm.split("."))
 check("version: versionCode tracks the name",
-      vc == vm.replace(".", "")[-3:], f"{vm} / {vc}")
+      int(vc) == major * 10000 + minor * 100 + patch, f"{vm} / {vc}")
+
+# ── gaming keymapper safety ───────────────────────────────────────────────
+pc_only_block = re.search(r'PC_ONLY\s*=\s*.*?;', daemon, re.S)
+pc_only_text = pc_only_block.group(0) if pc_only_block else ""
+check("gametouch: mutating gaming verbs are PC_ONLY",
+      all(f'"{v}"' in pc_only_text for v in ("GTOUCH", "GRELEASE", "GKEY")),
+      "GTOUCH/GRELEASE/GKEY must stay PC_ONLY")
+check("gametouch: held fingers release on socket drop",
+      "GameTouch.dropOwnedBy(socket)" in daemon,
+      "serve() finally must call GameTouch.dropOwnedBy(socket)")
 
 # ── report ─────────────────────────────────────────────────────────────────
 width = max(len(n) for _, n, _ in results)

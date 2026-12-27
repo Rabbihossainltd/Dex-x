@@ -6,6 +6,7 @@ mod embed;
 mod files;
 mod gestures;
 mod hotkeys;
+mod keymap;
 mod notifications;
 mod projection;
 mod quit;
@@ -80,6 +81,12 @@ pub fn run() {
             // draw a titlebar to close it with.
             wm::desktop_home,
             wm::desktop_close_top,
+            keymap::keymap_list_profiles,
+            keymap::keymap_save_profiles,
+            keymap::keymap_display_info,
+            keymap::keymap_touch,
+            keymap::keymap_release_all,
+            keymap::keymap_key,
             wireless::wireless_support,
             wireless::wireless_go_wireless,
             wireless::wireless_discover,

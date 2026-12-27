@@ -9,6 +9,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ClosePrompt } from "./features/close/ClosePrompt";
 import { DesktopPage, type Method } from "./features/desktop/DesktopPage";
 import { deviceName, type AdbState, type LaunchMode, type Phase, type Progress } from "./features/desktop/model";
+import { KeymapPanel } from "./features/keymap/KeymapPanel";
 import { useSessions } from "./features/mirror/useSessions";
 import { NotificationsBell } from "./features/notifications/NotificationsBell";
 import { UpdatePrompt, checkNow } from "./features/update/UpdatePrompt";
@@ -46,7 +47,7 @@ const LAUNCH_TIMEOUT_MS = 45_000;
 /** How long a launch waits once the phone has asked its owner about the install — adb.rs's INSTALL_TIMEOUT. */
 const PHONE_ANSWER_TIMEOUT_MS = 240_000;
 
-const ISSUES_URL = "https://github.com/dotnetdreamer/open-android-dex/issues";
+const ISSUES_URL = "https://github.com/Rabbihossainltd/Dex-x/issues";
 
 function desktopOptions(d: DeviceInfo): MirrorOptions {
   return {
@@ -133,6 +134,7 @@ export default function App() {
   const [version, setVersion] = useState("");
   /** A "Check for updates" the person asked for is in flight. */
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [keymapOpen, setKeymapOpen] = useState(false);
   /**
    * Whether the one-shot attempt to reach a remembered phone has finished.
    * Nothing may conclude "no device" before it has: the whole point is that a
@@ -938,6 +940,9 @@ export default function App() {
             <MenuItem icon="windowClose" onSelect={pick(closeTopWindow)}>
               Close the front app
             </MenuItem>
+            <MenuItem icon="activity" onSelect={pick(() => setKeymapOpen(true))}>
+              Gaming keymap
+            </MenuItem>
             <div className="menu-sep" />
             <MenuItem
               icon="arrowUpRight"
@@ -1044,6 +1049,11 @@ export default function App() {
         </div>
       )}
       <ClosePrompt devices={devices} />
+      <KeymapPanel
+        open={keymapOpen}
+        onClose={() => setKeymapOpen(false)}
+        onNotify={(msg, tone) => say(msg, tone ?? "info")}
+      />
     </div>
   );
 }
