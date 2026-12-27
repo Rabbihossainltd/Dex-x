@@ -147,6 +147,7 @@ watched on one. The rules with a test say so.
 | 10 | Audit: the desktop | A new app was missing from the drawer until a restart. A small window moved the icons for good. "Try the full bar again" did nothing. | The launcher watches for installs, icons go back where they were put, and the button retries. |
 | 11 | Audit: the keymapper stops in the game | PLAY mode heard keys only while its own panel was in front, and a click on the game put scrcpy's window there. | On Windows a keyboard and mouse hook plays the bound keys over the desktop's window. F1 there gives them back and takes them again. Mac and Linux still need the panel in front, and it says so. |
 | 12 | Audit: two phones | Leaving DeX on one phone could turn on the other's screen and reset its sound output: both went to whichever phone the daemon's port led to. | `restore_phone` reaches the phone it is restoring through a forward of its own. |
+| 13 | Two title bars on one window (REDMI Turbo 4 Pro) | Both were ours. The caption service took its own display-level bar for the phone's caption and handed the window to the overlay renderer, which drew a second bar 40 dp above; the first was never taken down. | A bar of ours is known by its window type, its title or its owner, and the service takes its bar down when it hands a window over. `CaptionRuleTest` runs both renderers on one window. |
 
 ---
 

@@ -255,6 +255,38 @@ public final class CaptionRuleTest {
         expect("the platform's own inset still is one",
                 CaptionRule.platformInset(CaptionRule.reserved(48, true), false) == 48, "");
 
+        // ── our own bars are never the platform's caption ────────────────────
+        expect("our display-level bar is ours even with no title",
+                CaptionRule.isOurs(true, null), "");
+        expect("the overlay renderer's bar is ours by its title",
+                CaptionRule.isOurs(false, CaptionRule.OUR_TITLE), "");
+        expect("a caption the phone draws is not",
+                !CaptionRule.isOurs(false, null) && !CaptionRule.isOurs(false, "Edge"), "");
+
+        // One window with nothing to host on, as both renderers see it. `floating` is the
+        // service's display-level bar, `overlay` the other renderer's. Never both for long,
+        // never neither, and no changing hands.
+        for (boolean floats : new boolean[]{true, false}) {
+            boolean floating = false, overlay = false;
+            int both = 0, bare = 0, changes = 0;
+            for (int pass = 0; pass < 200; pass++) {
+                long ms = pass * 250L;
+                if (floats && ms > 1500) floating = true;
+                int seen = floating && !CaptionRule.isOurs(true, "dex-caption") ? 40 : 0;
+                boolean want = CaptionRule.owner(seen, true,
+                        CaptionRule.stalled(floating, overlay, floating || overlay ? 0 : ms),
+                        false) == CaptionRule.OVERLAY;
+                if (want != overlay) changes++;
+                overlay = want;
+                if (floating && overlay) both++;
+                if (ms > 4500 && !floating && !overlay) bare++;
+            }
+            expect(floats ? "no host: the service's bar is the only one"
+                            : "no host and no bar of the service's: the overlay's stays up",
+                    both == 0 && bare == 0 && changes == (floats ? 0 : 1),
+                    "both=" + both + " bare=" + bare + " changes=" + changes);
+        }
+
         // ── a minimise is not undone by the poll that beats it ───────────────
         expect("minimised: still visible before the hide lands is not a restore",
                 !CaptionRule.cameBack(true, false, 250), "");

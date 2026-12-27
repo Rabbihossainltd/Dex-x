@@ -704,6 +704,7 @@ final class CaptionFallback {
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 android.graphics.PixelFormat.TRANSLUCENT);
         lp.setTitle(BAR_TITLE);
+        CaptionService.stampTitle(lp);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.x = x;
         lp.y = y;

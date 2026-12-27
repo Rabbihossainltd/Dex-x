@@ -269,6 +269,28 @@ final class CaptionRule {
         return visible && (landed || ageMs > HIDE_GRACE_MS);
     }
 
+    /** The accessibility title every bar of ours carries, whichever renderer drew it. */
+    static final String OUR_TITLE = "openandroiddex-caption";
+
+    /**
+     * Whether a caption-shaped window is a bar of ours rather than the platform's.
+     *
+     * <p>Our display-level bar was taken for the platform's: the overlay renderer then drew
+     * a second one above it, and as that one covered a caption that was not there, both
+     * stayed.
+     *
+     * @param accessibilityOverlay the window's type is one only an accessibility service
+     *                             can add, so no phone's own caption has it
+     */
+    static boolean isOurs(boolean accessibilityOverlay, CharSequence title) {
+        return accessibilityOverlay || title != null && OUR_TITLE.contentEquals(title);
+    }
+
+    /** Whether the overlay renderer takes a window the service is waiting to dress. */
+    static boolean stalled(boolean dressed, boolean hasOverlayBar, long waitedMs) {
+        return !dressed && (hasOverlayBar || waitedMs > 4000);
+    }
+
     /** Drop the measurement for a task that is gone, so a reused id is measured again. */
     static void forget(Map<Integer, Integer> measured, int taskId) {
         measured.remove(taskId);
