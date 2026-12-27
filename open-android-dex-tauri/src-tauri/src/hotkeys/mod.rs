@@ -212,6 +212,13 @@ pub fn desktop_in_front(app: &AppHandle, key: &str) -> bool {
     backend::desktop_is_foreground(app, key)
 }
 
+/// The same question for whichever desktop is running, from a key or mouse
+/// hook: never waits, and answers no when there is none.
+#[cfg(windows)]
+pub fn any_desktop_in_front() -> bool {
+    with_ctx(|c| backend::desktop_is_foreground(&c.app, &c.key))
+}
+
 /// State the host hooks reach through, because neither a Win32 hook procedure
 /// nor an event tap can be handed a closure.
 struct Ctx {

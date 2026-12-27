@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { IS_WINDOWS } from "../../lib/host";
 import {
   clamp01,
   formatKeyBadge,
@@ -220,6 +221,24 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
     };
   }, [open, playMode, activeProfile, displayId, displayW, displayH, releaseAll, notify]);
 
+  // The same layout over the game's own window, whose keys this one never hears.
+  useEffect(() => {
+    const playing = open && playMode && activeProfile && displayId !== null;
+    const layout = playing
+      ? { displayId, width: displayW, height: displayH, nodes: activeProfile.nodes }
+      : null;
+    invoke<boolean>("keymap_play", { layout })
+      .then((overGame) => {
+        if (!playing) return;
+        if (overGame) {
+          notify("PLAY mode active — click the game to play. F1 there pauses and resumes; F1 here stops", "ok");
+        } else {
+          notify("PLAY mode active — on this computer the keys play only while this window is in front. F1 stops", "warn");
+        }
+      })
+      .catch((e) => notify(`PLAY mode could not start: ${String(e)}`, "bad"));
+  }, [open, playMode, activeProfile, displayId, displayW, displayH, notify]);
+
   // Key capture for rebinding selected node.
   useEffect(() => {
     if (!open || !rebinding || !selectedNodeId || !activeProfile) return;
@@ -349,7 +368,6 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
                   notify("Launch the Android desktop first to activate live PLAY mode", "warn");
                 } else {
                   setPlayMode(true);
-                  notify("PLAY mode active — press F1 to exit or Ctrl+Alt+R to release all keys", "ok");
                 }
               }}
               className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
@@ -504,6 +522,11 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
           <p className="text-center text-[11px] text-white/60">
             Drag buttons to match your in-game HUD · Click a button + <strong>Rebind</strong> to assign any key ·
             <strong> Start PLAY Mode</strong> sends true 10-finger multi-touch over <code>wmd</code> (PC_ONLY, no anti-cheat hook) ·
+            {IS_WINDOWS && (
+              <>
+                In the game, <strong>F1</strong> gives the keyboard and mouse back, and takes them again ·
+              </>
+            )}
             <strong> Ctrl+Alt+R</strong> releases all fingers immediately.
           </p>
         </div>

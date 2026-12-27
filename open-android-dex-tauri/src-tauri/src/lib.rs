@@ -7,6 +7,7 @@ mod files;
 mod gestures;
 mod hotkeys;
 mod keymap;
+mod keymap_play;
 mod notifications;
 mod projection;
 mod quit;
@@ -87,6 +88,7 @@ pub fn run() {
             keymap::keymap_touch,
             keymap::keymap_release_all,
             keymap::keymap_key,
+            keymap_play::keymap_play,
             wireless::wireless_support,
             wireless::wireless_go_wireless,
             wireless::wireless_discover,

@@ -64,6 +64,8 @@ impl Task {
 #[derive(Default)]
 pub struct WmClient {
     conn: Mutex<Option<Conn>>,
+    /// The host port to reach the daemon on, when it is not [`HOST_PORT`].
+    port: Option<u16>,
 }
 
 /// How one request over the socket went.
@@ -83,6 +85,12 @@ struct Conn {
 impl WmClient {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A daemon forwarded to `port`: one particular phone's, whichever phone
+    /// [`HOST_PORT`] leads to.
+    pub fn on_port(port: u16) -> Self {
+        WmClient { port: Some(port), ..Self::default() }
     }
 
     /// Display id of the live desktop, or `None`.
@@ -116,7 +124,7 @@ impl WmClient {
             Ok(g) => g,
             Err(_) => return out,
         };
-        if !Self::ensure(&mut guard) {
+        if !Self::ensure(&mut guard, self.port.unwrap_or(HOST_PORT)) {
             return out;
         }
         let conn = guard.as_mut().expect("ensured");
@@ -190,7 +198,7 @@ impl WmClient {
     /// can tell "not there" from "there, nothing to say".
     fn lines_command(&self, command: &str) -> Option<Vec<String>> {
         let mut guard = self.conn.lock().ok()?;
-        if !Self::ensure(&mut guard) {
+        if !Self::ensure(&mut guard, self.port.unwrap_or(HOST_PORT)) {
             return None;
         }
         let conn = guard.as_mut().expect("ensured");
@@ -382,7 +390,7 @@ impl WmClient {
         let Ok(mut guard) = self.conn.lock() else {
             return Attempt::Gone;
         };
-        if !Self::ensure(&mut guard) {
+        if !Self::ensure(&mut guard, self.port.unwrap_or(HOST_PORT)) {
             return Attempt::Gone;
         }
         let conn = guard.as_mut().expect("ensured");
@@ -407,11 +415,11 @@ impl WmClient {
         }
     }
 
-    fn ensure(guard: &mut Option<Conn>) -> bool {
+    fn ensure(guard: &mut Option<Conn>, port: u16) -> bool {
         if guard.is_some() {
             return true;
         }
-        let addr = format!("127.0.0.1:{HOST_PORT}");
+        let addr = format!("127.0.0.1:{port}");
         let socket = match addr.parse() {
             Ok(a) => a,
             Err(_) => return false,
@@ -588,6 +596,21 @@ fn serial_forwarding(list: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_for_one_phone_talks_to_that_phones_port() {
+        let phone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let wm = WmClient::on_port(phone.local_addr().unwrap().port());
+        let heard = std::thread::spawn(move || {
+            let (mut socket, _) = phone.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(socket.try_clone().unwrap()).read_line(&mut line).unwrap();
+            socket.write_all(b"OK\n").unwrap();
+            line
+        });
+        assert!(wm.clear_audio_route());
+        assert_eq!(heard.join().unwrap(), "AUDIOROUTE CLEAR\n");
+    }
 
     #[test]
     fn parses_a_task_line() {

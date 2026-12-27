@@ -1634,7 +1634,7 @@ pub fn arm_perf_globals(app: &tauri::AppHandle, serial: &str) -> String {
 
 /// Undo the phone-side half of a desktop session.
 ///
-/// Two adb round trips, not a dozen: the accessibility list has to be read
+/// A few adb round trips, not a dozen: the accessibility list has to be read
 /// before it can be rewritten, and everything else goes down as one chained
 /// shell command. Called from the app-exit path too, where each extra call is
 /// another chance to hang on a phone that is already gone.
@@ -1650,16 +1650,26 @@ pub fn restore_phone(app: &tauri::AppHandle, serial: &str) {
     //    ART does not run shutdown hooks on SIGTERM — once that process is gone nothing on
     //    the device can undo it, and the user is left pressing power twice at a phone that
     //    looks broken.
-    let wm = crate::wm::WmClient::new();
-    if wm.restore_screen() {
+    //    Through a forward of its own: with two phones, the usual port may lead to the
+    //    other one, whose screen and sound are not this session's to change.
+    let device = format!("tcp:{}", crate::wm::DEVICE_PORT);
+    let port = run_adb_timeout(app, &["-s", serial, "forward", "tcp:0", &device], RESTORE_TIMEOUT)
+        .ok()
+        .and_then(|p| p.trim().parse::<u16>().ok());
+    let wm = port.map(crate::wm::WmClient::on_port);
+    if wm.as_ref().is_some_and(|wm| wm.restore_screen()) {
         log::info!("{serial}: the phone's own screen was off — turned back on");
     }
     // 0b. the media-route pin, for the same reason and under the same
     //     deadline: it is desktop policy set with the daemon's authority, and
     //     step 4 is about to take that authority away. Left in place it would
     //     overrule the phone's own output switcher long after DeX is gone.
-    if wm.clear_audio_route() {
+    if wm.as_ref().is_some_and(|wm| wm.clear_audio_route()) {
         log::info!("{serial}: the media-output pin was cleared");
+    }
+    if let Some(port) = port {
+        let host = format!("tcp:{port}");
+        let _ = run_adb_timeout(app, &["-s", serial, "forward", "--remove", &host], RESTORE_TIMEOUT);
     }
 
     let services = run_adb_timeout(
