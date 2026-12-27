@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.StreamView"
+             Focusable="True">
+  <DockPanel>
+    <!-- Top Stream Toolbar -->
+    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrushDex}" BorderThickness="0,0,0,1" Padding="10,6">
+      <WrapPanel VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,12,2">
+          <ComboBox x:Name="ProfileCombo" Width="195" SelectionChanged="ProfileCombo_SelectionChanged" ToolTip.Tip="Active control mapping profile" />
+          <Button x:Name="ModeToggleButton" Content="Mode: PLAY" Classes="primary" Click="ModeToggle_Click" ToolTip.Tip="Toggle Play vs Edit mode (Ctrl+E)" />
+          <Button Content="Edit Mappings" Classes="secondary" Click="OpenControls_Click" />
+          <ComboBox x:Name="ScaleModeCombo" Width="115" SelectedIndex="0" SelectionChanged="ScaleMode_Changed" ToolTip.Tip="Display scaling mode">
+            <ComboBoxItem Content="Fit (Aspect)" />
+            <ComboBoxItem Content="1:1 Native" />
+            <ComboBoxItem Content="Stretch" />
+          </ComboBox>
+          <CheckBox x:Name="ShowOverlayCheck" Content="Key Overlay" IsChecked="True" VerticalAlignment="Center" IsCheckedChanged="OverlayToggle_Changed" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6" Margin="0,2,0,2">
+          <Button x:Name="AudioMuteButton" Content="Mute" Classes="secondary" Click="AudioMute_Click" />
+          <Slider x:Name="AudioVolumeSlider" Width="80" Minimum="0" Maximum="1" Value="0.85" VerticalAlignment="Center"
+                  ValueChanged="AudioVolume_Changed" PointerReleased="AudioVolume_Persist" ToolTip.Tip="Desktop playback volume" />
+          <Button x:Name="ScreenshotButton" Content="Screenshot" Classes="secondary" Click="Screenshot_Click" />
+          <Button x:Name="RecordButton" Content="Record" Classes="secondary" Click="Record_Click" />
+          <Button Content="Fullscreen (F11)" Classes="secondary" Click="Fullscreen_Click" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+
+    <!-- Bottom Android Nav & Telemetry -->
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrushDex}" BorderThickness="0,1,0,0" Padding="10,6">
+      <WrapPanel VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,14,2">
+          <Button Content="Back" Classes="secondary" Click="NavBack_Click" />
+          <Button Content="Home" Classes="secondary" Click="NavHome_Click" />
+          <Button Content="Recents" Classes="secondary" Click="NavRecents_Click" />
+          <Button Content="Rotate" Classes="secondary" Click="NavRotate_Click" />
+          <Button Content="Screen Off" Classes="secondary" Click="NavScreenOff_Click" />
+          <Button Content="Screen On" Classes="secondary" Click="NavScreenOn_Click" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2,0,2" VerticalAlignment="Center">
+          <TextBlock x:Name="RecordingStatusText" Text="" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" />
+          <TextBlock x:Name="StatsText" Text="FPS: Not available · Decoder: Idle · Bitrate: Not available · Release: Ctrl+Alt+R"
+                     FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+
+    <!-- BlueStacks-Style Right Quick Toolbar -->
+    <Border DockPanel.Dock="Right" Width="54" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrushDex}" BorderThickness="1,0,0,0" Padding="4,8">
+      <StackPanel Spacing="6" HorizontalAlignment="Center">
+        <Button x:Name="AppsDrawerButton" Content="Apps" Width="44" Padding="2,6" FontSize="11" FontWeight="SemiBold" Classes="primary" Click="AppsDrawerToggle_Click" ToolTip.Tip="Open My Apps Launcher (launch apps inside this PC Virtual Display)" />
+        <Button Content="Home" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="NavHome_Click" ToolTip.Tip="Android Home" />
+        <Button Content="Back" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="NavBack_Click" ToolTip.Tip="Android Back" />
+        <Button Content="Tasks" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="NavRecents_Click" ToolTip.Tip="Recent Apps" />
+        <Button Content="Keys" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="OpenControls_Click" ToolTip.Tip="Keymapper Editor" />
+        <Button Content="Rot" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="NavRotate_Click" ToolTip.Tip="Rotate Display" />
+        <Button Content="Shot" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="Screenshot_Click" ToolTip.Tip="Screenshot" />
+        <Button Content="Full" Width="44" Padding="2,5" FontSize="10.5" Classes="secondary" Click="Fullscreen_Click" ToolTip.Tip="Fullscreen (F11)" />
+      </StackPanel>
+    </Border>
+
+    <!-- Live Video Surface -->
+    <Grid x:Name="VideoViewport" Background="{DynamicResource StreamCanvasBrush}" ClipToBounds="True"
+          Focusable="True"
+          SizeChanged="VideoViewport_SizeChanged"
+          PointerPressed="Viewport_PointerPressed"
+          PointerReleased="Viewport_PointerReleased"
+          PointerMoved="Viewport_PointerMoved"
+          PointerExited="Viewport_PointerExited"
+          PointerWheelChanged="Viewport_PointerWheel"
+          KeyDown="Viewport_KeyDown"
+          KeyUp="Viewport_KeyUp"
+          LostFocus="Viewport_LostFocus">
+      <Image x:Name="StreamImage" HorizontalAlignment="Left" VerticalAlignment="Top" />
+      <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" />
+
+      <Border x:Name="EmptyStatePanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="24,20" MaxWidth="480">
+        <StackPanel Spacing="8">
+          <TextBlock Text="DEX-X Android Desktop Ready" FontSize="16" FontWeight="SemiBold" Foreground="#F8FAFC" HorizontalAlignment="Center" />
+          <TextBlock x:Name="EmptyStateMessage" Text="Connect an authorized Android phone over USB and click Launch Virtual Display on the Dashboard to start your separate PC Android environment."
+                     TextWrapping="Wrap" TextAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" />
+          <TextBlock Text="Use the 'Apps' button on the right toolbar to launch games directly inside this PC Virtual Display without disturbing your phone's main screen."
+                     TextWrapping="Wrap" TextAlignment="Center" Foreground="#94A3B8" FontSize="11" />
+        </StackPanel>
+      </Border>
+
+      <!-- BlueStacks-Style In-Window My Apps Launcher Overlay -->
+      <Border x:Name="AppsLauncherOverlay" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+              Width="330" Margin="0,8,8,8" Background="#F01E293B" BorderBrush="#475569" BorderThickness="1" CornerRadius="8" Padding="14">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right" Content="✕" Padding="8,2" Classes="secondary" Click="AppsDrawerClose_Click" />
+            <TextBlock Text="My Apps Launcher" FontSize="15" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+          </DockPanel>
+          <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+            <TextBlock Text="Apps launched here open inside the active PC Virtual Display (via scrcpy TYPE_START_APP)." FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Grid.Column="0" x:Name="AppSearchBox" Margin="0,0,6,0" Watermark="Filter package name..." TextChanged="AppSearchBox_TextChanged" />
+              <Button Grid.Column="1" Content="Refresh" Classes="secondary" Click="RefreshLauncherApps_Click" />
+            </Grid>
+          </StackPanel>
+          <ListBox x:Name="LauncherAppsList" Background="#0F172A" Foreground="#F1F5F9" BorderBrush="#334155" BorderThickness="1"
+                   DoubleTapped="LauncherAppsList_DoubleTapped" />
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

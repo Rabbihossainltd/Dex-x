@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.DashboardView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,20" MaxWidth="980" Spacing="14">
+      <TextBlock Text="Dashboard" Classes="section-title" />
+
+      <!-- Primary Connection Card -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <DockPanel>
+            <Border DockPanel.Dock="Right" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
+              <TextBlock x:Name="ModeBadgeText" Text="Virtual Display (Separate Desktop)" FontSize="11.5" FontWeight="SemiBold" Foreground="#38BDF8" />
+            </Border>
+            <TextBlock x:Name="ConnectionTitleText" Text="No Android phone detected" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+          </DockPanel>
+          <TextBlock x:Name="ConnectionDetailText" Text="Connect your Android phone using a USB data cable and enable USB debugging." Classes="muted" TextWrapping="Wrap" />
+
+          <!-- Environment Mode & Virtual Display Size -->
+          <WrapPanel VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,14,4" VerticalAlignment="Center">
+              <TextBlock Text="Environment:" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
+              <ComboBox x:Name="EnvironmentModeCombo" Width="280" SelectionChanged="EnvironmentMode_Changed"
+                        ToolTip.Tip="Choose between a separate BlueStacks-like Android Virtual Display or classic phone screen mirroring.">
+                <ComboBoxItem Content="Separate Android Desktop (Virtual Display)" Tag="VirtualDisplay" />
+                <ComboBoxItem Content="Mirror Phone Screen (displayId=0)" Tag="MirrorPhoneScreen" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel x:Name="VirtualDisplayPresetPanel" Orientation="Horizontal" Spacing="6" Margin="0,2,0,4" VerticalAlignment="Center">
+              <TextBlock Text="Desktop Size:" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
+              <ComboBox x:Name="VirtualDisplayPresetCombo" Width="175" SelectionChanged="VirtualDisplayPreset_Changed"
+                        ToolTip.Tip="Resolution and DPI for the separate Android Virtual Display.">
+                <ComboBoxItem Content="1280 × 720 (200 DPI)" Tag="1280x720x200" />
+                <ComboBoxItem Content="1600 × 900 (220 DPI)" Tag="1600x900x220" />
+                <ComboBoxItem Content="1920 × 1080 (240 DPI)" Tag="1920x1080x240" />
+              </ComboBox>
+            </StackPanel>
+          </WrapPanel>
+          <TextBlock x:Name="EnvironmentExplainText"
+                     Text="Creates a separate Android desktop window powered by your real phone (apps launch on PC without disturbing your phone's main screen). Powered by Android Virtual Display + scrcpy v5.2."
+                     FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+
+          <WrapPanel Margin="0,4,0,0">
+            <ComboBox x:Name="DeviceSelectorCombo" Width="320" Margin="0,0,8,6" SelectionChanged="DeviceSelector_Changed" PlaceholderText="Select Android device" />
+            <Button x:Name="StartSessionButton" Content="Launch Virtual Display" Classes="primary" IsEnabled="False" Margin="0,0,8,6" Click="StartSession_Click" />
+            <Button Content="Refresh Devices" Classes="secondary" Margin="0,0,8,6" Click="Refresh_Click" />
+            <Button Content="Open Diagnostics" Classes="secondary" Margin="0,0,0,6" Click="OpenDiagnostics_Click" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Runtime Tool Readiness -->
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Configure Paths" Classes="secondary" Click="OpenSettings_Click" />
+            <TextBlock Text="Runtime Environment" Classes="card-title" VerticalAlignment="Center" />
+          </DockPanel>
+          <Grid ColumnDefinitions="165,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" Margin="0,4,0,0">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="ADB:" FontWeight="SemiBold" Margin="0,3" />
+            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="AdbCheckText" Text="Checking..." Classes="muted" TextWrapping="Wrap" Margin="0,3" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="scrcpy-server (v5.2):" FontWeight="SemiBold" Margin="0,3" />
+            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ScrcpyCheckText" Text="Checking..." Classes="muted" TextWrapping="Wrap" Margin="0,3" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="FFmpeg:" FontWeight="SemiBold" Margin="0,3" />
+            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="FfmpegCheckText" Text="Checking..." Classes="muted" TextWrapping="Wrap" Margin="0,3" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Display Session:" FontWeight="SemiBold" Margin="0,3" />
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="DisplaySessionText" Text="Detecting..." Classes="muted" TextWrapping="Wrap" Margin="0,3" />
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Audio Backend:" FontWeight="SemiBold" Margin="0,3" />
+            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="AudioBackendText" Text="Detecting..." Classes="muted" TextWrapping="Wrap" Margin="0,3" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- First-Time Setup Guide -->
+      <Border Classes="card">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Quick Setup Checklist (No Root, No PC Emulator)" Classes="card-title" Margin="0,0,0,4" />
+          <TextBlock Text="1. On Android: Settings → About Phone → tap Build Number 7 times to enable Developer Options." TextWrapping="Wrap" FontSize="12.5" />
+          <TextBlock Text="2. Settings → Developer Options → enable USB Debugging." TextWrapping="Wrap" FontSize="12.5" />
+          <TextBlock Text="3. Connect via a USB data cable (not charge-only) and choose File Transfer (MTP)." TextWrapping="Wrap" FontSize="12.5" />
+          <TextBlock Text="4. Unlock your phone and tap Allow on the USB debugging RSA authorization dialog." TextWrapping="Wrap" FontSize="12.5" />
+          <TextBlock x:Name="OsUsbHintText" Text="5. Click Connect &amp; Stream above." TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

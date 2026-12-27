@@ -1,0 +1,84 @@
+<UserControl x:Class="DexX.App.Views.StreamView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True">
+  <DockPanel>
+    <!-- Top Stream Toolbar -->
+    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,6">
+      <WrapPanel VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,12,2">
+          <ComboBox x:Name="ProfileCombo" Width="155" Height="28" Margin="0,0,6,0" SelectionChanged="ProfileCombo_SelectionChanged" ToolTip="Active control mapping profile" />
+          <Button x:Name="ModeToggleButton" Content="Mode: PLAY" Style="{StaticResource PrimaryButtonStyle}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="ModeToggle_Click" ToolTip="Toggle Play vs Edit mode (Ctrl+E)" />
+          <Button Content="Edit Mappings" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,6,0" Click="OpenControls_Click" />
+          <ComboBox x:Name="ScaleModeCombo" Width="105" Height="28" Margin="0,0,8,0" SelectionChanged="ScaleMode_Changed" ToolTip="Display scaling mode">
+            <ComboBoxItem Content="Fit (Aspect)" IsSelected="True" />
+            <ComboBoxItem Content="1:1 Native" />
+            <ComboBoxItem Content="Stretch" />
+          </ComboBox>
+          <CheckBox x:Name="ShowOverlayCheck" Content="Key Overlay" IsChecked="True" VerticalAlignment="Center" Checked="OverlayToggle_Changed" Unchecked="OverlayToggle_Changed" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
+          <Button x:Name="AudioMuteButton" Content="Mute" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,6,0" Click="AudioMute_Click" />
+          <Slider x:Name="AudioVolumeSlider" Width="76" Minimum="0" Maximum="1" Value="0.85" VerticalAlignment="Center" Margin="0,0,10,0"
+                  ValueChanged="AudioVolume_Changed" LostMouseCapture="AudioVolume_Persist" ToolTip="Desktop playback volume" />
+          <Button x:Name="ScreenshotButton" Content="Screenshot" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,6,0" Click="Screenshot_Click" />
+          <Button x:Name="RecordButton" Content="Record" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,6,0" Click="Record_Click" />
+          <Button Content="Fullscreen (F11)" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Click="Fullscreen_Click" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+
+    <!-- Bottom Android Nav & Real Telemetry Strip -->
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,6">
+      <WrapPanel VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,14,2">
+          <Button Content="Back" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="12" Margin="0,0,4,0" Click="NavBack_Click" />
+          <Button Content="Home" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="12" Margin="0,0,4,0" Click="NavHome_Click" />
+          <Button Content="Recents" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="12" Margin="0,0,4,0" Click="NavRecents_Click" />
+          <Button Content="Rotate" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="12" Margin="0,0,4,0" Click="NavRotate_Click" />
+          <Button Content="Screen Off" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="12" Margin="0,0,4,0" Click="NavScreenOff_Click" ToolTip="Turns off phone screen while streaming (shows confirmation)" />
+          <Button Content="Screen On" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="12" Click="NavScreenOn_Click" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
+          <TextBlock x:Name="RecordingStatusText" Text="" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" Margin="0,0,10,0" VerticalAlignment="Center" />
+          <TextBlock x:Name="StatsText" Text="FPS: Not available · Decoder: Idle · Bitrate: Not available · Release: Ctrl+Alt+R"
+                     FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+
+    <!-- Live Video Surface -->
+    <Grid x:Name="VideoViewport" Background="{DynamicResource StreamCanvasBrush}" ClipToBounds="True"
+          Focusable="True"
+          SizeChanged="VideoViewport_SizeChanged"
+          MouseLeftButtonDown="Viewport_MouseDown"
+          MouseLeftButtonUp="Viewport_MouseUp"
+          MouseRightButtonDown="Viewport_RightMouseDown"
+          MouseRightButtonUp="Viewport_RightMouseUp"
+          MouseDown="Viewport_AuxMouseDown"
+          MouseUp="Viewport_AuxMouseUp"
+          MouseMove="Viewport_MouseMove"
+          MouseLeave="Viewport_MouseLeave"
+          MouseWheel="Viewport_MouseWheel"
+          KeyDown="Viewport_KeyDown"
+          KeyUp="Viewport_KeyUp"
+          LostKeyboardFocus="Viewport_LostFocus">
+      <Image x:Name="StreamImage" RenderOptions.BitmapScalingMode="Linear" HorizontalAlignment="Left" VerticalAlignment="Top" />
+      <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" />
+
+      <!-- Empty / Disconnected State -->
+      <Border x:Name="EmptyStatePanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="24,20" MaxWidth="440">
+        <StackPanel>
+          <TextBlock Text="No Active Screen Stream" FontSize="16" FontWeight="SemiBold" Foreground="#F8FAFC" HorizontalAlignment="Center" />
+          <TextBlock x:Name="EmptyStateMessage" Text="Connect an authorized Android phone over USB and click Connect &amp; Stream to display its live screen here."
+                     TextWrapping="Wrap" TextAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" Margin="0,8,0,0" />
+          <TextBlock Text="Input tip: Click inside the stream in PLAY mode to control. Press Ctrl+Alt+R anytime to release stuck keys."
+                     TextWrapping="Wrap" TextAlignment="Center" Foreground="#94A3B8" FontSize="11" Margin="0,12,0,0" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

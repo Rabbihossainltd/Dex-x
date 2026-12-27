@@ -1,0 +1,119 @@
+<UserControl x:Class="DexX.App.Views.ControlsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid Margin="20,16">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="260" />
+      <ColumnDefinition Width="14" />
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="14" />
+      <ColumnDefinition Width="260" />
+    </Grid.ColumnDefinitions>
+
+    <!-- Left Column: Profiles -->
+    <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="Control Profiles" Style="{StaticResource CardTitleStyle}" />
+          <TextBlock Text="Custom profiles saved as versioned JSON. No unverified game presets are shipped."
+                     Style="{StaticResource MutedLabelStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
+          <WrapPanel Margin="0,0,0,8">
+            <Button Content="New" Style="{StaticResource PrimaryButtonStyle}" Padding="9,4" FontSize="12" Margin="0,0,4,4" Click="NewProfile_Click" />
+            <Button Content="Duplicate" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,4,4" Click="DuplicateProfile_Click" />
+            <Button Content="Delete" Style="{StaticResource DangerButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,4,4" Click="DeleteProfile_Click" />
+          </WrapPanel>
+          <WrapPanel Margin="0,0,0,10">
+            <Button Content="Import JSON" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,4,4" Click="ImportProfile_Click" />
+            <Button Content="Export JSON" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,4,4" Click="ExportProfile_Click" />
+          </WrapPanel>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+          <TextBlock Text="Profile Name" Style="{StaticResource FieldLabelStyle}" />
+          <TextBox x:Name="ProfileNameBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,8" />
+          <TextBlock Text="Associated App Package (optional)" Style="{StaticResource FieldLabelStyle}" />
+          <TextBox x:Name="ProfilePackageBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,10" />
+          <Button Content="Save Profile" Style="{StaticResource PrimaryButtonStyle}" Click="SaveProfile_Click" />
+        </StackPanel>
+
+        <ListBox x:Name="ProfilesListBox" BorderBrush="{DynamicResource BorderBrush}" SelectionChanged="ProfilesListBox_SelectionChanged" />
+      </DockPanel>
+    </Border>
+
+    <!-- Center Column: Visual Mapping Canvas -->
+    <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="10">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="UndoButton" Content="Undo" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,4,0" Click="Undo_Click" />
+            <Button x:Name="RedoButton" Content="Redo" Style="{StaticResource SecondaryButtonStyle}" Padding="8,4" FontSize="12" Margin="0,0,4,0" Click="Redo_Click" />
+            <Button Content="Reset" Style="{StaticResource DangerButtonStyle}" Padding="8,4" FontSize="12" Click="ResetControls_Click" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Button Content="Capture Screen Preview" Style="{StaticResource SecondaryButtonStyle}" Padding="9,4" FontSize="12" Margin="0,0,8,0" Click="CapturePreview_Click" />
+            <TextBlock Text="Edit mode — dragging never sends phone input" Style="{StaticResource MutedLabelStyle}" VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+
+        <Border x:Name="ConflictBanner" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                Background="{DynamicResource WarningSubtleBrush}" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,8,0,0">
+          <TextBlock x:Name="ConflictText" Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <Grid x:Name="EditorHost" Background="{DynamicResource StreamCanvasBrush}" ClipToBounds="True" SizeChanged="EditorHost_SizeChanged">
+          <Border x:Name="PhoneOutlineGuide" BorderBrush="#475569" BorderThickness="1.5" CornerRadius="14" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Image x:Name="PreviewImage" Stretch="Uniform" />
+          <Canvas x:Name="MappingCanvas" Background="Transparent"
+                  MouseMove="MappingCanvas_MouseMove"
+                  MouseLeftButtonUp="MappingCanvas_MouseUp" />
+          <TextBlock x:Name="NoPreviewText" Text="Click 'Capture Screen Preview' with a connected phone, or drag controls on this normalized 9:16 canvas."
+                     Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="320" TextAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
+      </DockPanel>
+    </Border>
+
+    <!-- Right Column: Add / Edit Control Inspector -->
+    <Border Grid.Column="4" Style="{StaticResource CardStyle}" Padding="12">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          <TextBlock Text="Add Mapping Control" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,8" />
+          <Button Content="+ Single Tap" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,5" Click="AddSingleTap_Click" />
+          <Button Content="+ Press &amp; Hold" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,5" Click="AddHold_Click" />
+          <Button Content="+ Repeated Tap" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,5" Click="AddRepeat_Click" />
+          <Button Content="+ Directional Pad (WASD)" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,14" Click="AddDpad_Click" />
+
+          <Separator Margin="0,0,0,12" />
+          <TextBlock Text="Selected Control" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,8" />
+
+          <StackPanel x:Name="InspectorPanel" IsEnabled="False">
+            <TextBlock Text="Label" Style="{StaticResource FieldLabelStyle}" />
+            <TextBox x:Name="ControlLabelBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,8" TextChanged="InspectorField_Changed" />
+
+            <TextBlock Text="Key / Mouse Binding" Style="{StaticResource FieldLabelStyle}" />
+            <DockPanel Margin="0,0,0,6">
+              <Button DockPanel.Dock="Right" x:Name="CaptureKeyButton" Content="Capture" Style="{StaticResource PrimaryButtonStyle}" Padding="8,4" FontSize="12" Margin="6,0,0,0" Click="CaptureKey_Click" />
+              <TextBox x:Name="ControlBindingBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" IsReadOnly="True" />
+            </DockPanel>
+            <WrapPanel Margin="0,0,0,8">
+              <Button Content="LMB" Style="{StaticResource SecondaryButtonStyle}" Padding="6,2" FontSize="10.5" Margin="0,0,3,3" Tag="Mouse.Left" Click="BindMouseButton_Click" />
+              <Button Content="RMB" Style="{StaticResource SecondaryButtonStyle}" Padding="6,2" FontSize="10.5" Margin="0,0,3,3" Tag="Mouse.Right" Click="BindMouseButton_Click" />
+              <Button Content="MMB" Style="{StaticResource SecondaryButtonStyle}" Padding="6,2" FontSize="10.5" Margin="0,0,3,3" Tag="Mouse.Middle" Click="BindMouseButton_Click" />
+              <Button Content="X1" Style="{StaticResource SecondaryButtonStyle}" Padding="6,2" FontSize="10.5" Margin="0,0,3,3" Tag="Mouse.X1" Click="BindMouseButton_Click" />
+              <Button Content="X2" Style="{StaticResource SecondaryButtonStyle}" Padding="6,2" FontSize="10.5" Margin="0,0,3,3" Tag="Mouse.X2" Click="BindMouseButton_Click" />
+            </WrapPanel>
+
+            <TextBlock Text="Repeat Interval (ms, 40–5000)" Style="{StaticResource FieldLabelStyle}" />
+            <TextBox x:Name="RepeatIntervalBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,2" TextChanged="InspectorField_Changed" />
+            <TextBlock x:Name="InspectorHintText" Text="" FontSize="10.5" Foreground="{DynamicResource DangerBrush}" Margin="0,0,0,6" />
+
+            <TextBlock Text="Radius / Size" Style="{StaticResource FieldLabelStyle}" />
+            <Slider x:Name="RadiusSlider" Minimum="0.02" Maximum="0.22" TickFrequency="0.01" ValueChanged="RadiusSlider_Changed" Margin="0,0,0,10" />
+
+            <TextBlock x:Name="CoordsText" Text="X: 0.500, Y: 0.500" Style="{StaticResource MutedLabelStyle}" Margin="0,0,0,10" />
+            <Button Content="Delete Selected Control" Style="{StaticResource DangerButtonStyle}" Click="DeleteControl_Click" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

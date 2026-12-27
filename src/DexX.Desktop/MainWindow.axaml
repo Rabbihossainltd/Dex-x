@@ -1,0 +1,79 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:DexX.Desktop.Views"
+        x:Class="DexX.Desktop.MainWindow"
+        Title="DEX-X — USB Android Gaming Desktop"
+        Width="1280" Height="720" MinWidth="920" MinHeight="600"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Deactivated="Window_Deactivated"
+        Closing="Window_Closing">
+  <Grid x:Name="RootGrid" ColumnDefinitions="216,*" RowDefinitions="54,*">
+    <!-- Left Sidebar -->
+    <Border x:Name="SidebarBorder" Grid.RowSpan="2" Grid.Column="0"
+            Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrushDex}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="12,14">
+        <StackPanel DockPanel.Dock="Top" Margin="6,0,6,18">
+          <TextBlock Text="DEX-X" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock x:Name="PlatformBadgeText" Text="Cross-Platform Desktop" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="4,8,4,0">
+          <Button Content="Shortcuts &amp; Help" Classes="secondary" HorizontalAlignment="Stretch" Click="ShowShortcuts_Click" />
+          <TextBlock x:Name="SidebarVersionText" Text="v1.0.0 · No emulator" FontSize="10.5"
+                     Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,6,0,0" />
+        </StackPanel>
+
+        <StackPanel Spacing="2">
+          <RadioButton x:Name="NavDashboard" Content="Dashboard" Classes="nav" GroupName="Nav" IsChecked="True" IsCheckedChanged="Nav_Checked" />
+          <RadioButton x:Name="NavDevice" Content="Device" Classes="nav" GroupName="Nav" IsCheckedChanged="Nav_Checked" />
+          <RadioButton x:Name="NavStream" Content="Stream" Classes="nav" GroupName="Nav" IsCheckedChanged="Nav_Checked" />
+          <RadioButton x:Name="NavControls" Content="Controls" Classes="nav" GroupName="Nav" IsCheckedChanged="Nav_Checked" />
+          <RadioButton x:Name="NavFiles" Content="Files" Classes="nav" GroupName="Nav" IsCheckedChanged="Nav_Checked" />
+          <RadioButton x:Name="NavDiagnostics" Content="Diagnostics" Classes="nav" GroupName="Nav" IsCheckedChanged="Nav_Checked" />
+          <RadioButton x:Name="NavSettings" Content="Settings" Classes="nav" GroupName="Nav" IsCheckedChanged="Nav_Checked" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Top Status Bar -->
+    <Border x:Name="TopBarBorder" Grid.Row="0" Grid.Column="1"
+            Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrushDex}" BorderThickness="0,0,0,1" Padding="18,0">
+      <DockPanel VerticalAlignment="Center">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button x:Name="TopRefreshButton" Content="Refresh Devices" Classes="secondary" Click="TopRefresh_Click" />
+          <Button x:Name="TopConnectButton" Content="Connect &amp; Stream" Classes="primary" Click="TopConnect_Click" />
+          <Button x:Name="TopDisconnectButton" Content="Disconnect" Classes="danger" IsEnabled="False" Click="TopDisconnect_Click" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="{DynamicResource TextSecondaryBrush}" />
+          <TextBlock x:Name="StatusStateText" Text="No Device" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+          <TextBlock x:Name="StatusDeviceText" Text="" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Main Content Area -->
+    <Grid Grid.Row="1" Grid.Column="1">
+      <views:DashboardView x:Name="DashboardPage" IsVisible="True" />
+      <views:DeviceView x:Name="DevicePage" IsVisible="False" />
+      <views:StreamView x:Name="StreamPage" IsVisible="False" />
+      <views:ControlsView x:Name="ControlsPage" IsVisible="False" />
+      <views:FilesView x:Name="FilesPage" IsVisible="False" />
+      <views:DiagnosticsView x:Name="DiagnosticsPage" IsVisible="False" />
+      <views:SettingsView x:Name="SettingsPage" IsVisible="False" />
+
+      <!-- Non-blocking Toast Banner -->
+      <Border x:Name="ToastBanner" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              Margin="0,0,18,18" MaxWidth="480" CornerRadius="6" Padding="12,8"
+              Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="×" Classes="secondary" Padding="6,1" Margin="10,0,0,0" Click="DismissToast_Click" />
+          <TextBlock x:Name="ToastText" TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

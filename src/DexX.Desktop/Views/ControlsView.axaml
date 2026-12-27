@@ -1,0 +1,108 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.ControlsView">
+  <Grid Margin="20,16" ColumnDefinitions="260,14,*,14,260">
+    <!-- Profiles -->
+    <Border Grid.Column="0" Classes="card" Padding="12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
+          <TextBlock Text="Control Profiles" Classes="card-title" />
+          <TextBlock Text="Versioned JSON profiles shared seamlessly between Windows and Linux." Classes="muted" TextWrapping="Wrap" />
+          <WrapPanel>
+            <Button Content="New" Classes="primary" Margin="0,0,4,4" Click="NewProfile_Click" />
+            <Button Content="Duplicate" Classes="secondary" Margin="0,0,4,4" Click="DuplicateProfile_Click" />
+            <Button Content="Delete" Classes="danger" Margin="0,0,4,4" Click="DeleteProfile_Click" />
+          </WrapPanel>
+          <WrapPanel>
+            <Button Content="Import JSON" Classes="secondary" Margin="0,0,4,4" Click="ImportProfile_Click" />
+            <Button Content="Export JSON" Classes="secondary" Margin="0,0,4,4" Click="ExportProfile_Click" />
+          </WrapPanel>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,10,0,0">
+          <TextBlock Text="Profile Name" Classes="field-label" />
+          <TextBox x:Name="ProfileNameBox" />
+          <TextBlock Text="Associated App Package (optional)" Classes="field-label" />
+          <TextBox x:Name="ProfilePackageBox" />
+          <Button Content="Save Profile" Classes="primary" HorizontalAlignment="Stretch" Click="SaveProfile_Click" />
+        </StackPanel>
+
+        <ListBox x:Name="ProfilesListBox" SelectionChanged="ProfilesListBox_SelectionChanged" />
+      </DockPanel>
+    </Border>
+
+    <!-- Mapping Canvas -->
+    <Border Grid.Column="2" Classes="card" Padding="10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,8">
+          <WrapPanel>
+            <Button Content="Capture Screen Preview" Classes="secondary" Margin="0,0,6,4" Click="CapturePreview_Click" />
+            <Button x:Name="UndoButton" Content="Undo" Classes="secondary" Margin="0,0,4,4" Click="Undo_Click" />
+            <Button x:Name="RedoButton" Content="Redo" Classes="secondary" Margin="0,0,4,4" Click="Redo_Click" />
+            <Button Content="Reset" Classes="danger" Margin="0,0,0,4" Click="ResetControls_Click" />
+          </WrapPanel>
+          <TextBlock Text="Edit mode — dragging controls never sends input to the phone." Classes="muted" FontSize="11" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border x:Name="ConflictBanner" DockPanel.Dock="Bottom" IsVisible="False"
+                Background="{DynamicResource WarningSubtleBrush}" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,8,0,0">
+          <TextBlock x:Name="ConflictText" Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <Grid x:Name="EditorHost" Background="{DynamicResource StreamCanvasBrush}" ClipToBounds="True" SizeChanged="EditorHost_SizeChanged">
+          <Border x:Name="PhoneOutlineGuide" BorderBrush="#475569" BorderThickness="1.5" CornerRadius="14" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Image x:Name="PreviewImage" Stretch="Uniform" />
+          <Canvas x:Name="MappingCanvas" Background="Transparent"
+                  PointerMoved="MappingCanvas_PointerMoved"
+                  PointerReleased="MappingCanvas_PointerReleased" />
+          <TextBlock x:Name="NoPreviewText" Text="Click 'Capture Screen Preview' with a connected phone, or drag controls on this normalized 9:16 canvas."
+                     Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="320" TextAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
+      </DockPanel>
+    </Border>
+
+    <!-- Inspector -->
+    <Border Grid.Column="4" Classes="card" Padding="12">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Add Mapping Control" Classes="card-title" Margin="0,0,0,4" />
+          <Button Content="+ Single Tap" Classes="secondary" HorizontalAlignment="Stretch" Click="AddSingleTap_Click" />
+          <Button Content="+ Press &amp; Hold" Classes="secondary" HorizontalAlignment="Stretch" Click="AddHold_Click" />
+          <Button Content="+ Repeated Tap" Classes="secondary" HorizontalAlignment="Stretch" Click="AddRepeat_Click" />
+          <Button Content="+ Directional Pad (WASD)" Classes="secondary" HorizontalAlignment="Stretch" Click="AddDpad_Click" />
+
+          <Separator Margin="0,8" />
+          <TextBlock Text="Selected Control" Classes="card-title" />
+
+          <StackPanel x:Name="InspectorPanel" IsEnabled="False" Spacing="6">
+            <TextBlock Text="Label" Classes="field-label" />
+            <TextBox x:Name="ControlLabelBox" TextChanged="InspectorField_Changed" />
+
+            <TextBlock Text="Key / Mouse Binding" Classes="field-label" />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" x:Name="CaptureKeyButton" Content="Capture" Classes="primary" Margin="6,0,0,0" Click="CaptureKey_Click" />
+              <TextBox x:Name="ControlBindingBox" IsReadOnly="True" />
+            </DockPanel>
+            <WrapPanel>
+              <Button Content="LMB" Classes="secondary" Margin="0,0,3,3" Padding="6,2" Tag="Mouse.Left" Click="BindMouseButton_Click" />
+              <Button Content="RMB" Classes="secondary" Margin="0,0,3,3" Padding="6,2" Tag="Mouse.Right" Click="BindMouseButton_Click" />
+              <Button Content="MMB" Classes="secondary" Margin="0,0,3,3" Padding="6,2" Tag="Mouse.Middle" Click="BindMouseButton_Click" />
+              <Button Content="X1" Classes="secondary" Margin="0,0,3,3" Padding="6,2" Tag="Mouse.X1" Click="BindMouseButton_Click" />
+              <Button Content="X2" Classes="secondary" Margin="0,0,3,3" Padding="6,2" Tag="Mouse.X2" Click="BindMouseButton_Click" />
+            </WrapPanel>
+
+            <TextBlock Text="Repeat Interval (ms, 40–5000)" Classes="field-label" />
+            <TextBox x:Name="RepeatIntervalBox" TextChanged="InspectorField_Changed" />
+            <TextBlock x:Name="InspectorHintText" Text="" FontSize="10.5" Foreground="{DynamicResource DangerBrush}" />
+
+            <TextBlock Text="Radius / Size" Classes="field-label" />
+            <Slider x:Name="RadiusSlider" Minimum="0.02" Maximum="0.22" ValueChanged="RadiusSlider_Changed" />
+
+            <TextBlock x:Name="CoordsText" Text="No control selected" Classes="muted" />
+            <Button Content="Delete Selected Control" Classes="danger" HorizontalAlignment="Stretch" Click="DeleteControl_Click" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.SettingsView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,20" MaxWidth="920" Spacing="12">
+      <DockPanel>
+        <WrapPanel DockPanel.Dock="Right">
+          <Button Content="Export Settings" Classes="secondary" Margin="0,0,6,0" Click="Export_Click" />
+          <Button Content="Import Settings" Classes="secondary" Margin="0,0,6,0" Click="Import_Click" />
+          <Button Content="Reset Defaults" Classes="danger" Margin="0,0,6,0" Click="Reset_Click" />
+          <Button Content="Save Settings" Classes="primary" Click="Save_Click" />
+        </WrapPanel>
+        <TextBlock Text="Settings" Classes="section-title" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <Border x:Name="ValidationBanner" IsVisible="False" Background="{DynamicResource DangerSubtleBrush}"
+              BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="4" Padding="10,6">
+        <TextBlock x:Name="ValidationText" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+
+      <!-- Streaming -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Streaming &amp; Low-End PC Optimization" Classes="card-title" />
+          <Grid ColumnDefinitions="*,16,*" RowDefinitions="Auto,Auto,Auto">
+            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4" Margin="0,0,0,8">
+              <TextBlock Text="Quality Preset" Classes="field-label" />
+              <ComboBox x:Name="PresetCombo" HorizontalAlignment="Stretch" SelectionChanged="PresetCombo_Changed">
+                <ComboBoxItem Content="Low-Resource (720px, 2 Mbps, 30 FPS)" />
+                <ComboBoxItem Content="Balanced (1024px, 4 Mbps, 60 FPS)" />
+                <ComboBoxItem Content="High Quality (1600px, 8 Mbps, 60 FPS)" />
+                <ComboBoxItem Content="Custom" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="2" Spacing="4" Margin="0,0,0,8">
+              <TextBlock Text="Max FPS Target" Classes="field-label" />
+              <TextBox x:Name="MaxFpsBox" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4" Margin="0,0,0,8">
+              <TextBlock Text="Max Resolution Dimension (px)" Classes="field-label" />
+              <TextBox x:Name="MaxSizeBox" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="4" Margin="0,0,0,8">
+              <TextBlock Text="Video Codec" Classes="field-label" />
+              <ComboBox x:Name="VideoCodecCombo" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="H.264 (Best Compatibility)" />
+                <ComboBoxItem Content="H.265 / HEVC" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
+              <TextBlock Text="Video Bitrate (kbps)" Classes="field-label" />
+              <TextBox x:Name="BitrateKbpsBox" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Grid.Column="2" Spacing="4">
+              <TextBlock Text="PC Decoder Mode" Classes="field-label" />
+              <ComboBox x:Name="DecoderCombo" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="Auto (Hardware First + SW Fallback)" />
+                <ComboBoxItem Content="D3D11VA (Windows GPU)" />
+                <ComboBoxItem Content="DXVA2 (Windows)" />
+                <ComboBoxItem Content="Intel QSV" />
+                <ComboBoxItem Content="NVIDIA CUDA" />
+                <ComboBoxItem Content="Software Only (CPU)" />
+                <ComboBoxItem Content="VAAPI (Linux GPU)" />
+              </ComboBox>
+            </StackPanel>
+          </Grid>
+          <WrapPanel>
+            <CheckBox x:Name="StayAwakeCheck" Content="Keep phone awake while streaming" Margin="0,0,18,4" />
+            <CheckBox x:Name="ShowTouchesCheck" Content="Show touch indicators on phone" Margin="0,0,18,4" />
+            <CheckBox x:Name="PowerOffOnCloseCheck" Content="Turn phone screen off on disconnect" Margin="0,0,18,4" />
+            <CheckBox x:Name="VdDesktopModeCheck" Content="Virtual Display Desktop Mode (freeform windows, scrcpy v5.2+)" Margin="0,0,18,4" />
+            <CheckBox x:Name="VdSystemDecoCheck" Content="Virtual Display System Decorations (taskbar/status bar)" Margin="0,0,18,4" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Audio, Input & Clipboard -->
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Audio, Input &amp; Clipboard" Classes="card-title" />
+          <CheckBox x:Name="AudioEnabledCheck" Content="Enable Android audio streaming (Android 11+ required; unsupported devices keep video active)" />
+          <CheckBox x:Name="RelativeLookCheck" Content="Enable experimental relative mouse-look (varies by game and Wayland compositor)" />
+          <WrapPanel>
+            <TextBlock Text="Mouse Sensitivity:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBox x:Name="SensitivityBox" Width="80" Margin="0,0,14,0" />
+            <CheckBox x:Name="InvertXCheck" Content="Invert X" Margin="0,0,12,0" />
+            <CheckBox x:Name="InvertYCheck" Content="Invert Y" />
+          </WrapPanel>
+          <CheckBox x:Name="ClipboardOptInCheck" Content="Enable opt-in clipboard synchronization (off by default for privacy)" />
+          <ComboBox x:Name="ClipboardDirectionCombo" Width="220" HorizontalAlignment="Left">
+            <ComboBoxItem Content="Disabled" />
+            <ComboBoxItem Content="Device → PC" />
+            <ComboBoxItem Content="PC → Device" />
+            <ComboBoxItem Content="Bidirectional" />
+          </ComboBox>
+        </StackPanel>
+      </Border>
+
+      <!-- Tool Paths -->
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Tool Paths (Leave blank for automatic discovery)" Classes="card-title" />
+          <TextBlock Text="adb Path" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseAdb_Click" />
+            <TextBox x:Name="AdbPathBox" />
+          </DockPanel>
+          <TextBlock Text="scrcpy-server (v3.1) Path" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseScrcpy_Click" />
+            <TextBox x:Name="ScrcpyPathBox" />
+          </DockPanel>
+          <TextBlock Text="ffmpeg Path" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseFfmpeg_Click" />
+            <TextBox x:Name="FfmpegPathBox" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Default Folders -->
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Default Folders (Leave blank for OS/XDG defaults)" Classes="card-title" />
+          <TextBlock Text="Screenshots Folder" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseScreenshots_Click" />
+            <TextBox x:Name="ScreenshotsPathBox" />
+          </DockPanel>
+          <TextBlock Text="Recordings Folder" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseRecordings_Click" />
+            <TextBox x:Name="RecordingsPathBox" />
+          </DockPanel>
+          <TextBlock Text="Downloads Folder (Phone → PC)" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseDownloads_Click" />
+            <TextBox x:Name="DownloadsPathBox" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Appearance & Privacy -->
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Appearance &amp; Privacy" Classes="card-title" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Theme:" VerticalAlignment="Center" />
+            <ComboBox x:Name="ThemeCombo" Width="170">
+              <ComboBoxItem Content="Light (Default)" />
+              <ComboBoxItem Content="Dark" />
+            </ComboBox>
+          </StackPanel>
+          <CheckBox x:Name="RedactSerialsCheck" Content="Redact Android serial numbers in exported diagnostics bundles" />
+          <CheckBox x:Name="RedactPathsCheck" Content="Redact user home paths in exported diagnostics bundles" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,47 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.App"
+             RequestedThemeVariant="Light">
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="/Themes/AppStyles.axaml" />
+  </Application.Styles>
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F4F6F9" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SurfaceAltBrush" Color="#EEF2F6" />
+          <SolidColorBrush x:Key="BorderBrushDex" Color="#CBD5E1" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#16A34A" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#D97706" />
+          <SolidColorBrush x:Key="WarningSubtleBrush" Color="#FEF3C7" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#DC2626" />
+          <SolidColorBrush x:Key="DangerSubtleBrush" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="StreamCanvasBrush" Color="#0B1120" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#0F172A" />
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#1E293B" />
+          <SolidColorBrush x:Key="SurfaceAltBrush" Color="#263348" />
+          <SolidColorBrush x:Key="BorderBrushDex" Color="#334155" />
+          <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="TextSecondaryBrush" Color="#94A3B8" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#3B82F6" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="SuccessBrush" Color="#22C55E" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#F59E0B" />
+          <SolidColorBrush x:Key="WarningSubtleBrush" Color="#451A03" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#EF4444" />
+          <SolidColorBrush x:Key="DangerSubtleBrush" Color="#450A0A" />
+          <SolidColorBrush x:Key="StreamCanvasBrush" Color="#020617" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

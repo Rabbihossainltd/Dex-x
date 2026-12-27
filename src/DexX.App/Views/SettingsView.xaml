@@ -1,0 +1,160 @@
+<UserControl x:Class="DexX.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,20">
+    <StackPanel MaxWidth="900">
+      <DockPanel Margin="0,0,0,10">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Content="Export Settings" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="Export_Click" />
+          <Button Content="Import Settings" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="Import_Click" />
+          <Button Content="Reset Defaults" Style="{StaticResource DangerButtonStyle}" Margin="0,0,6,0" Click="Reset_Click" />
+          <Button Content="Save Settings" Style="{StaticResource PrimaryButtonStyle}" Click="Save_Click" />
+        </StackPanel>
+        <TextBlock Text="Settings" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <Border x:Name="ValidationBanner" Visibility="Collapsed" Background="{DynamicResource DangerSubtleBrush}"
+              BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,12">
+        <TextBlock x:Name="ValidationText" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+
+      <!-- Streaming & Performance -->
+      <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Streaming &amp; Low-End PC Optimization" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,10" />
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="16" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+              <TextBlock Text="Quality Preset" Style="{StaticResource FieldLabelStyle}" />
+              <ComboBox x:Name="PresetCombo" Height="30" Margin="0,0,0,10" SelectionChanged="PresetCombo_Changed">
+                <ComboBoxItem Content="Low-Resource (720px, 2 Mbps, 30 FPS)" />
+                <ComboBoxItem Content="Balanced (1024px, 4 Mbps, 60 FPS)" />
+                <ComboBoxItem Content="High Quality (1600px, 8 Mbps, 60 FPS)" />
+                <ComboBoxItem Content="Custom" />
+              </ComboBox>
+
+              <TextBlock Text="Max Resolution Dimension (px)" Style="{StaticResource FieldLabelStyle}" />
+              <TextBox x:Name="MaxSizeBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,10" />
+
+              <TextBlock Text="Video Bitrate (kbps)" Style="{StaticResource FieldLabelStyle}" />
+              <TextBox x:Name="BitrateKbpsBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,10" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Max FPS Target" Style="{StaticResource FieldLabelStyle}" />
+              <TextBox x:Name="MaxFpsBox" Height="30" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,10" />
+
+              <TextBlock Text="Video Codec" Style="{StaticResource FieldLabelStyle}" />
+              <ComboBox x:Name="VideoCodecCombo" Height="30" Margin="0,0,0,10">
+                <ComboBoxItem Content="H.264 (Best Compatibility)" />
+                <ComboBoxItem Content="H.265 / HEVC" />
+              </ComboBox>
+
+              <TextBlock Text="PC Decoder Mode" Style="{StaticResource FieldLabelStyle}" />
+              <ComboBox x:Name="DecoderCombo" Height="30" Margin="0,0,0,10">
+                <ComboBoxItem Content="Auto (Hardware First + SW Fallback)" />
+                <ComboBoxItem Content="D3D11VA (Windows GPU)" />
+                <ComboBoxItem Content="DXVA2" />
+                <ComboBoxItem Content="Intel QSV" />
+                <ComboBoxItem Content="NVIDIA CUDA" />
+                <ComboBoxItem Content="Software Only (CPU)" />
+              </ComboBox>
+            </StackPanel>
+          </Grid>
+
+          <WrapPanel Margin="0,4,0,0">
+            <CheckBox x:Name="StayAwakeCheck" Content="Keep phone awake while streaming" Margin="0,0,18,4" />
+            <CheckBox x:Name="ShowTouchesCheck" Content="Show touch indicators on phone" Margin="0,0,18,4" />
+            <CheckBox x:Name="PowerOffOnCloseCheck" Content="Turn phone screen off on disconnect" Margin="0,0,18,4" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Audio, Input & Clipboard -->
+      <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Audio, Input &amp; Clipboard" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,10" />
+          <CheckBox x:Name="AudioEnabledCheck" Content="Enable Android audio streaming (Android 11+ required; unsupported devices keep video active)" Margin="0,0,0,10" />
+          <CheckBox x:Name="RelativeLookCheck" Content="Enable experimental relative mouse-look (best-effort touch pan; varies by game)" Margin="0,0,0,8" />
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="Mouse Sensitivity:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBox x:Name="SensitivityBox" Width="70" Height="26" VerticalContentAlignment="Center" Padding="4,0" Margin="0,0,14,0" />
+            <CheckBox x:Name="InvertXCheck" Content="Invert X" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <CheckBox x:Name="InvertYCheck" Content="Invert Y" VerticalAlignment="Center" />
+          </StackPanel>
+          <CheckBox x:Name="ClipboardOptInCheck" Content="Enable opt-in clipboard synchronization (off by default for privacy)" Margin="0,0,0,6" />
+          <ComboBox x:Name="ClipboardDirectionCombo" Width="220" HorizontalAlignment="Left" Height="28">
+            <ComboBoxItem Content="Disabled" />
+            <ComboBoxItem Content="Device → PC" />
+            <ComboBoxItem Content="PC → Device" />
+            <ComboBoxItem Content="Bidirectional" />
+          </ComboBox>
+        </StackPanel>
+      </Border>
+
+      <!-- External Tool Paths -->
+      <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Tool Paths (Leave blank for automatic discovery)" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,10" />
+          <TextBlock Text="adb.exe Path" Style="{StaticResource FieldLabelStyle}" />
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BrowseAdb_Click" />
+            <TextBox x:Name="AdbPathBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" />
+          </DockPanel>
+          <TextBlock Text="scrcpy-server (v3.1) Path" Style="{StaticResource FieldLabelStyle}" />
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BrowseScrcpy_Click" />
+            <TextBox x:Name="ScrcpyPathBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" />
+          </DockPanel>
+          <TextBlock Text="ffmpeg.exe Path" Style="{StaticResource FieldLabelStyle}" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BrowseFfmpeg_Click" />
+            <TextBox x:Name="FfmpegPathBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Default Output Directories -->
+      <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Default Folders (Leave blank for Windows defaults)" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,10" />
+          <TextBlock Text="Screenshots Folder" Style="{StaticResource FieldLabelStyle}" />
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BrowseScreenshots_Click" />
+            <TextBox x:Name="ScreenshotsPathBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" />
+          </DockPanel>
+          <TextBlock Text="Recordings Folder" Style="{StaticResource FieldLabelStyle}" />
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BrowseRecordings_Click" />
+            <TextBox x:Name="RecordingsPathBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" />
+          </DockPanel>
+          <TextBlock Text="Downloads Folder (Phone → PC)" Style="{StaticResource FieldLabelStyle}" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BrowseDownloads_Click" />
+            <TextBox x:Name="DownloadsPathBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Appearance & Privacy -->
+      <Border Style="{StaticResource CardStyle}">
+        <StackPanel>
+          <TextBlock Text="Appearance &amp; Privacy" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,10" />
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="Theme:" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <ComboBox x:Name="ThemeCombo" Width="160" Height="28">
+              <ComboBoxItem Content="Light (Default)" />
+              <ComboBoxItem Content="Dark" />
+            </ComboBox>
+          </StackPanel>
+          <CheckBox x:Name="RedactSerialsCheck" Content="Redact Android serial numbers in exported diagnostics bundles" Margin="0,0,0,6" />
+          <CheckBox x:Name="RedactPathsCheck" Content="Redact Windows username/home paths in exported diagnostics bundles" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

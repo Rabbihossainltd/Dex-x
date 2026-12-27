@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.DiagnosticsView">
+  <DockPanel Margin="24,20">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+      <WrapPanel DockPanel.Dock="Right">
+        <Button Content="Refresh" Classes="secondary" Margin="0,0,6,0" Click="Refresh_Click" />
+        <Button Content="Copy Report" Classes="secondary" Margin="0,0,6,0" Click="Copy_Click" />
+        <Button Content="Export Support Bundle (.zip)" Classes="primary" Margin="0,0,6,0" Click="Export_Click" />
+        <Button Content="Restart ADB Server" Classes="danger" Click="RestartAdb_Click" />
+      </WrapPanel>
+      <TextBlock Text="Diagnostics &amp; Logs" Classes="section-title" VerticalAlignment="Center" />
+    </DockPanel>
+
+    <Border DockPanel.Dock="Top" Classes="card" Margin="0,0,0,12">
+      <StackPanel Spacing="6">
+        <TextBlock Text="System &amp; Session Snapshot" Classes="card-title" />
+        <TextBox x:Name="SnapshotTextBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 FontFamily="Consolas,DejaVu Sans Mono,monospace" FontSize="11.5" Height="215" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <ComboBox DockPanel.Dock="Right" x:Name="SeverityFilterCombo" Width="130" SelectedIndex="0" SelectionChanged="Filter_Changed">
+            <ComboBoxItem Content="All Levels" />
+            <ComboBoxItem Content="Info+" />
+            <ComboBoxItem Content="Warning+" />
+            <ComboBoxItem Content="Error Only" />
+          </ComboBox>
+          <TextBlock Text="Recent Session Logs (rotating &amp; size-capped)" Classes="card-title" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBox x:Name="LogTextBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                 FontFamily="Consolas,DejaVu Sans Mono,monospace" FontSize="11" />
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</UserControl>

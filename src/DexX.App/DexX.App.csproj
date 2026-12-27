@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RootNamespace>DexX.App</RootNamespace>
+    <AssemblyName>DexX.App</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>DexX.App.App</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DexX.Core\DexX.Core.csproj" />
+    <ProjectReference Include="..\DexX.Diagnostics\DexX.Diagnostics.csproj" />
+    <ProjectReference Include="..\DexX.Device\DexX.Device.csproj" />
+    <ProjectReference Include="..\DexX.Streaming\DexX.Streaming.csproj" />
+    <ProjectReference Include="..\DexX.Input\DexX.Input.csproj" />
+    <ProjectReference Include="..\DexX.Transfer\DexX.Transfer.csproj" />
+    <ProjectReference Include="..\DexX.Platform\DexX.Platform.csproj" />
+  </ItemGroup>
+</Project>

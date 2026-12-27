@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DexX.Streaming</RootNamespace>
+    <AssemblyName>DexX.Streaming</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DexX.Core\DexX.Core.csproj" />
+    <ProjectReference Include="..\DexX.Device\DexX.Device.csproj" />
+  </ItemGroup>
+</Project>

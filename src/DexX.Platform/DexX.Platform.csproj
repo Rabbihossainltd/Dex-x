@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DexX.Platform</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DexX.Core\DexX.Core.csproj" />
+    <ProjectReference Include="..\DexX.Diagnostics\DexX.Diagnostics.csproj" />
+    <ProjectReference Include="..\DexX.Device\DexX.Device.csproj" />
+    <ProjectReference Include="..\DexX.Streaming\DexX.Streaming.csproj" />
+    <ProjectReference Include="..\DexX.Input\DexX.Input.csproj" />
+    <ProjectReference Include="..\DexX.Transfer\DexX.Transfer.csproj" />
+  </ItemGroup>
+</Project>

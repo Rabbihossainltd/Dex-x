@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>DexX.Input</RootNamespace>
+    <AssemblyName>DexX.Input</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DexX.Core\DexX.Core.csproj" />
+    <ProjectReference Include="..\DexX.Streaming\DexX.Streaming.csproj" />
+  </ItemGroup>
+</Project>

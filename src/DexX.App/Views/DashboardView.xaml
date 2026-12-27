@@ -1,0 +1,112 @@
+<UserControl x:Class="DexX.App.Views.DashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,20">
+    <StackPanel MaxWidth="1040">
+      <TextBlock Text="Dashboard" Style="{StaticResource SectionTitleStyle}" />
+      <TextBlock Text="Connect your physical Android phone over USB to stream its real display and play with keyboard &amp; mouse."
+                 Style="{StaticResource MutedLabelStyle}" Margin="0,4,0,18" />
+
+      <!-- Primary Connection Status Card -->
+      <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+            <TextBlock x:Name="ConnectionTitleText" Text="Checking USB connection..." FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock x:Name="ConnectionDetailText" Text="Scanning for ADB executable and connected Android phones."
+                       TextWrapping="Wrap" Margin="0,6,16,0" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+              <TextBlock Text="Device:" VerticalAlignment="Center" Style="{StaticResource FieldLabelStyle}" Margin="0,0,8,0" />
+              <ComboBox x:Name="DeviceSelectorCombo" Width="320" Height="30" SelectionChanged="DeviceSelector_SelectionChanged" />
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <Button x:Name="StartSessionButton" Content="Connect &amp; Stream" Style="{StaticResource PrimaryButtonStyle}" MinWidth="150" Click="StartSession_Click" />
+            <Button x:Name="OpenDiagnosticsButton" Content="Open Diagnostics" Style="{StaticResource SecondaryButtonStyle}" Margin="0,8,0,0" MinWidth="150" Click="OpenDiagnostics_Click" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Runtime Tool Readiness -->
+      <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right" Content="Configure Paths" Style="{StaticResource SecondaryButtonStyle}" Padding="10,4" FontSize="12" Click="OpenSettings_Click" />
+            <TextBlock Text="Required Runtime Components" Style="{StaticResource CardTitleStyle}" VerticalAlignment="Center" />
+          </DockPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource SubtleCardStyle}">
+              <StackPanel>
+                <TextBlock Text="ADB (Platform-Tools)" FontWeight="SemiBold" FontSize="13" />
+                <TextBlock x:Name="AdbCheckText" Text="Checking..." FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource SubtleCardStyle}">
+              <StackPanel>
+                <TextBlock Text="scrcpy-server v3.1" FontWeight="SemiBold" FontSize="13" />
+                <TextBlock x:Name="ScrcpyCheckText" Text="Checking..." FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Grid.Column="4" Style="{StaticResource SubtleCardStyle}">
+              <StackPanel>
+                <TextBlock Text="FFmpeg Decoder" FontWeight="SemiBold" FontSize="13" />
+                <TextBlock x:Name="FfmpegCheckText" Text="Checking..." FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Onboarding & USB Troubleshooting Guide (FR-003, FR-015) -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="14" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" Style="{StaticResource CardStyle}">
+          <StackPanel>
+            <TextBlock Text="First-Time Android Setup" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,8" />
+            <TextBlock TextWrapping="Wrap" FontSize="12.5" LineHeight="19" Foreground="{DynamicResource TextSecondaryBrush}">
+              1. Open Settings &gt; About phone on your Android device.&#x0a;
+              2. Tap Build number 7 times to enable Developer Options.&#x0a;
+              3. Open Settings &gt; Developer Options and enable USB debugging.&#x0a;
+              4. Plug the phone into your PC using a USB data cable.&#x0a;
+              5. Unlock the phone and tap Allow on the "Allow USB debugging?" RSA prompt.&#x0a;
+              6. Only authorize PCs you trust. You can revoke access anytime in Developer Options.
+            </TextBlock>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+          <StackPanel>
+            <TextBlock Text="Common USB Connection Fixes" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,8" />
+            <TextBlock TextWrapping="Wrap" FontSize="12.5" LineHeight="19" Foreground="{DynamicResource TextSecondaryBrush}">
+              • Charge-only cable: Swap to a cable known to transfer files.&#x0a;
+              • USB mode: Set Android USB preference to File Transfer (MTP).&#x0a;
+              • Unauthorized state: Unlock phone, or revoke USB debugging authorizations and replug.&#x0a;
+              • Offline / drops: Plug directly into a motherboard USB port (avoid unpowered hubs).&#x0a;
+              • Missing driver: Check Windows Device Manager for unrecognized Android/ADB interface.&#x0a;
+              • ADB conflict: Close other Android tools running a different ADB version.
+            </TextBlock>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

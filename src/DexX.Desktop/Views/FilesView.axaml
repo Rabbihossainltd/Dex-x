@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.FilesView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,20" MaxWidth="920" Spacing="14">
+      <TextBlock Text="File Transfer (PC ↔ Android)" Classes="section-title" />
+      <TextBlock Text="All transfers are user-initiated, validated against scoped storage rules, and clean up partial files safely." Classes="muted" TextWrapping="Wrap" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Send File (PC → Phone)" Classes="card-title" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowseSend_Click" />
+            <TextBox x:Name="SendSourceBox" Watermark="Choose a local file" />
+          </DockPanel>
+          <TextBlock Text="Android Destination Path" Classes="field-label" />
+          <TextBox x:Name="SendDestBox" Text="/sdcard/Download/" />
+          <WrapPanel>
+            <TextBlock Text="If exists:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="SendConflictCombo" Width="150" SelectedIndex="0" Margin="0,0,10,0">
+              <ComboBoxItem Content="Ask (Block)" />
+              <ComboBoxItem Content="Auto-Rename" />
+              <ComboBoxItem Content="Skip" />
+              <ComboBoxItem Content="Overwrite" />
+            </ComboBox>
+            <Button x:Name="SendButton" Content="Send to Phone" Classes="primary" Click="Send_Click" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Pull File (Phone → PC)" Classes="card-title" />
+          <TextBlock Text="Android Source File Path" Classes="field-label" />
+          <TextBox x:Name="PullSourceBox" Text="/sdcard/Download/" />
+          <TextBlock Text="PC Destination Folder" Classes="field-label" />
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Browse..." Classes="secondary" Margin="8,0,0,0" Click="BrowsePullDest_Click" />
+            <TextBox x:Name="PullDestBox" />
+          </DockPanel>
+          <WrapPanel>
+            <TextBlock Text="If exists:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="PullConflictCombo" Width="150" SelectedIndex="1" Margin="0,0,10,0">
+              <ComboBoxItem Content="Ask (Block)" />
+              <ComboBoxItem Content="Auto-Rename" />
+              <ComboBoxItem Content="Skip" />
+              <ComboBoxItem Content="Overwrite" />
+            </ComboBox>
+            <Button x:Name="PullButton" Content="Pull to PC" Classes="primary" Click="Pull_Click" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="CancelTransferButton" Content="Cancel" Classes="danger" IsEnabled="False" Click="CancelTransfer_Click" />
+            <TextBlock x:Name="TransferStatusText" Text="No active transfer." VerticalAlignment="Center" FontWeight="Medium" />
+          </DockPanel>
+          <ProgressBar x:Name="TransferProgressBar" Height="16" Minimum="0" Maximum="100" Value="0" />
+          <TextBlock x:Name="TransferDetailText" Text="" Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

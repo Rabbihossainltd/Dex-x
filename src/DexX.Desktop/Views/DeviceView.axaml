@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DexX.Desktop.Views.DeviceView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,20" MaxWidth="940" Spacing="14">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Refresh Details" Classes="secondary" Click="Refresh_Click" />
+        <TextBlock Text="Device Information" Classes="section-title" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <Border Classes="card">
+        <Grid ColumnDefinitions="215,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="Model:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ModelText" Text="No device connected" Margin="0,4" />
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Manufacturer:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ManufacturerText" Text="—" Margin="0,4" />
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="Android Version:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="2" Grid.Column="1" x:Name="AndroidText" Text="—" Margin="0,4" />
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="Connection State:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="3" Grid.Column="1" x:Name="StateText" Text="Disconnected" Margin="0,4" />
+          <TextBlock Grid.Row="4" Grid.Column="0" Text="Resolution:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="4" Grid.Column="1" x:Name="ResolutionText" Text="—" Margin="0,4" />
+          <TextBlock Grid.Row="5" Grid.Column="0" Text="Battery:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="5" Grid.Column="1" x:Name="BatteryText" Text="—" Margin="0,4" />
+          <TextBlock Grid.Row="6" Grid.Column="0" Text="Serial (masked by default):" FontWeight="SemiBold" Margin="0,4" />
+          <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="0,4">
+            <TextBlock x:Name="SerialText" Text="—" VerticalAlignment="Center" />
+            <CheckBox x:Name="ShowFullSerialCheck" Content="Reveal" IsCheckedChanged="SerialToggle_Changed" />
+          </StackPanel>
+          <TextBlock Grid.Row="7" Grid.Column="0" Text="USB Descriptor:" FontWeight="SemiBold" Margin="0,4" />
+          <TextBlock Grid.Row="7" Grid.Column="1" x:Name="UsbText" Text="—" Margin="0,4" />
+        </Grid>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Detected Capabilities" Classes="card-title" />
+          <TextBlock x:Name="AudioCapabilityText" Text="Audio capture: Connect an authorized device to detect capability." Classes="muted" TextWrapping="Wrap" />
+          <TextBlock x:Name="MouseCapabilityText" Text="Relative mouse-look: Detecting host display server..." Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Load Installed Apps" Classes="secondary" Click="LoadApps_Click" />
+            <TextBlock Text="Launch Android App / Game" Classes="card-title" VerticalAlignment="Center" />
+          </DockPanel>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Launch Package" Classes="primary" Margin="8,0,0,0" Click="LaunchPackage_Click" />
+            <TextBox x:Name="PackageNameBox" Watermark="e.g. com.example.game" />
+          </DockPanel>
+          <ListBox x:Name="AppsListBox" Height="170" SelectionChanged="AppsListBox_SelectionChanged" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

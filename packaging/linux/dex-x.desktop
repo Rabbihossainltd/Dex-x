@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=DEX-X
+Comment=USB Android Gaming Desktop (No Emulator)
+Exec=DexX.Desktop
+Terminal=false
+Type=Application
+Categories=Game;Utility;
+Keywords=android;adb;scrcpy;gaming;mirror;
+StartupWMClass=DexX.Desktop
+StartupNotify=true
+

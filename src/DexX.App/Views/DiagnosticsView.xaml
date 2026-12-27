@@ -1,0 +1,53 @@
+<UserControl x:Class="DexX.App.Views.DiagnosticsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <DockPanel Margin="24,20">
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Content="Refresh" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Click="Refresh_Click" />
+          <Button Content="Copy Diagnostics" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Click="Copy_Click" />
+          <Button Content="Export Support Bundle (.zip)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0" Click="Export_Click" />
+          <Button Content="Restart ADB Server" Style="{StaticResource DangerButtonStyle}" Click="RestartAdb_Click" ToolTip="Explicitly kills and restarts the ADB server (affects other ADB tools)" />
+        </StackPanel>
+        <TextBlock Text="Diagnostics &amp; Logs" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />
+      </DockPanel>
+      <TextBlock Text="Real system status and structured rotating logs. Support bundles redact serial numbers and user paths by default."
+                 Style="{StaticResource MutedLabelStyle}" Margin="0,4,0,0" />
+    </StackPanel>
+
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="240" />
+        <RowDefinition Height="12" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="12">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Live Diagnostics Summary" Style="{StaticResource CardTitleStyle}" Margin="0,0,0,6" />
+          <TextBox x:Name="SnapshotTextBox" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                   Background="{DynamicResource SurfaceSubtleBrush}" BorderThickness="0" TextWrapping="NoWrap" />
+        </DockPanel>
+      </Border>
+
+      <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="12">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <ComboBox x:Name="SeverityFilterCombo" DockPanel.Dock="Right" Width="130" SelectionChanged="Filter_Changed">
+              <ComboBoxItem Content="All Levels" IsSelected="True" />
+              <ComboBoxItem Content="Info+" />
+              <ComboBoxItem Content="Warning+" />
+              <ComboBoxItem Content="Error+" />
+            </ComboBox>
+            <TextBlock Text="Recent Session Log" Style="{StaticResource CardTitleStyle}" VerticalAlignment="Center" />
+          </DockPanel>
+          <TextBox x:Name="LogTextBox" IsReadOnly="True" FontFamily="Consolas" FontSize="11.5"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                   Background="{DynamicResource SurfaceSubtleBrush}" BorderThickness="0" TextWrapping="NoWrap" />
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

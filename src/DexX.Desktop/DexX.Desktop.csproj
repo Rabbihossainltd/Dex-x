@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace>DexX.Desktop</RootNamespace>
+    <AssemblyName>DexX.Desktop</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) And '$(RuntimeIdentifier)' == ''">
+    <DefineConstants>$(DefineConstants);DEXX_WINDOWS_AUDIO</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' And $(RuntimeIdentifier.StartsWith('win'))">
+    <DefineConstants>$(DefineConstants);DEXX_WINDOWS_AUDIO</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != '' And $(RuntimeIdentifier.StartsWith('win'))">
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <Compile Include="..\DexX.App\Audio\NAudioAudioSink.cs" Link="Audio\NAudioAudioSink.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) And '$(RuntimeIdentifier)' == ''">
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <Compile Include="..\DexX.App\Audio\NAudioAudioSink.cs" Link="Audio\NAudioAudioSink.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DexX.Core\DexX.Core.csproj" />
+    <ProjectReference Include="..\DexX.Diagnostics\DexX.Diagnostics.csproj" />
+    <ProjectReference Include="..\DexX.Device\DexX.Device.csproj" />
+    <ProjectReference Include="..\DexX.Streaming\DexX.Streaming.csproj" />
+    <ProjectReference Include="..\DexX.Input\DexX.Input.csproj" />
+    <ProjectReference Include="..\DexX.Transfer\DexX.Transfer.csproj" />
+    <ProjectReference Include="..\DexX.Platform\DexX.Platform.csproj" />
+  </ItemGroup>
+</Project>
