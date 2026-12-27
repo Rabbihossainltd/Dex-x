@@ -499,6 +499,31 @@ pub fn apps_open(app: tauri::AppHandle, serial: String, pkg: String, device: Opt
     open(&app, &serial, &pkg, device.unwrap_or_default(), Instant::now(), "the click")
 }
 
+/// The desktop hands its apps to windows of their own instead of opening them in the
+/// phone's freeform. HyperOS draws freeform its own way: every app at 0.7 of its size in a
+/// phone-shaped frame, so no title bar of ours ever fits it.
+pub(crate) fn opens_for_desktop(manufacturer: &str) -> bool {
+    NATIVE_WINDOWS && manufacturer.trim().eq_ignore_ascii_case("xiaomi")
+}
+
+/// An app clicked in the phone's desktop, in a window of its own over the desktop. One at a
+/// time: a second click finds the first one's window.
+pub(crate) fn open_from_desktop(app: &tauri::AppHandle, serial: &str, pkg: &str) -> Result<(), String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    apps_open(app.clone(), serial.to_string(), pkg.to_string(), None)?;
+    #[cfg(windows)]
+    if let Some(w) = window_of(&way_to(app, serial).phone, pkg) {
+        w.stay_over_desktop();
+    }
+    Ok(())
+}
+
+/// The packages of `serial`'s phone with a window here, for its desktop's taskbar.
+pub(crate) fn packages_open(serial: &str) -> Vec<String> {
+    open_windows().into_iter().filter(|w| w.serial == serial || w.phone == serial).map(|w| w.pkg).collect()
+}
+
 /// `since` says what `clicked` was, for the log: the click, or this run starting.
 #[cfg(any(windows, target_os = "macos"))]
 fn open(
@@ -690,7 +715,8 @@ fn open_new(
         linux: None,
         size: None,
         // As its last window closed: a tablet stays one.
-        shape: shape::kept(app, pkg),
+        // A game with keys here opens on its side the first time, as it is played.
+        shape: shape::kept(app, pkg).or_else(|| game_shape(app, pkg)),
         direct: on_cable(serial),
         via: via(serial),
         clicked,
@@ -702,6 +728,16 @@ fn open_new(
         pin::opened(app, p);
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn game_shape(app: &tauri::AppHandle, pkg: &str) -> Option<shape::Shape> {
+    crate::keymap::keys_for(app, pkg).map(|_| shape::Shape { w: 1280.0, h: 720.0, max: false })
+}
+
+#[cfg(target_os = "macos")]
+fn game_shape(_app: &tauri::AppHandle, _pkg: &str) -> Option<shape::Shape> {
+    None
 }
 
 /// What the keeper (`keep`) knows of each window.
@@ -1291,6 +1327,11 @@ impl WindowHost {
 
 #[cfg(any(windows, target_os = "macos"))]
 impl link::Host for WindowHost {
+    #[cfg(windows)]
+    fn game_keys(&self) -> Option<Vec<crate::keymap::KeymapNode>> {
+        crate::keymap::keys_for(&self.app, &self.pkg)
+    }
+
     fn event(&self, e: link::Event) {
         let (app, pkg) = (&self.app, &self.pkg);
         if !self.settled.swap(true, Ordering::SeqCst) {
@@ -1316,6 +1357,13 @@ impl link::Host for WindowHost {
                 // once its picture has: the sound's own server is a second
                 // JVM starting on the phone, which slowed the window it came with.
                 crate::scrcpy::apps_audio(app, &serial, true);
+                #[cfg(windows)]
+                if crate::keymap::keys_for(app, pkg).is_some() {
+                    let window = windows().lock().unwrap().get(&self.id).cloned();
+                    if let Some(w) = window {
+                        w.note(Some("Press F1 to play with the keyboard and mouse".into()), false);
+                    }
+                }
                 // And the phone's screen is offered as its touchpad.
                 if let Some(phone) = self.phone() {
                     pad::showing(&serial, &phone);

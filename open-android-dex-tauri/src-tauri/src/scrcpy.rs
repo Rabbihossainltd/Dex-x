@@ -2480,6 +2480,9 @@ struct Enforcer {
     /// given a window the shape it was designed for. Read once per session.
     phone_aspect: f32,
     default_freeform: bool,
+    /// This desktop's apps open in windows of their own here (apps::opens_for_desktop).
+    /// Asked of the phone once.
+    own_windows: Option<bool>,
     /// The `settings` chain that undoes this phone's desktop profile, read once
     /// per session and re-sent to the daemon on a timer. Empty when there is
     /// nothing to put back.
@@ -3303,6 +3306,23 @@ impl RequestPump {
             } else if cmd == "close" {
                 log::info!("request-pump [{}] close request: {arg}", self.key);
                 self.run_bg(&format!("am force-stop {arg}"))
+            } else if cmd == "own" {
+                // An app of the desktop's, in a window of its own on this computer. On a
+                // thread: the first one waits for the phone's app server to start.
+                let serial = self.key.split('|').next().unwrap_or("").to_string();
+                let (app, key, pkg) = (self.app.clone(), self.key.clone(), arg.to_string());
+                log::info!("request-pump [{key}] own window: {pkg}");
+                thread::spawn(move || {
+                    let Err(e) = crate::apps::open_from_desktop(&app, &serial, &pkg) else {
+                        return;
+                    };
+                    log::warn!("request-pump [{key}] {pkg} has no window here ({e}) — opening it on the desktop");
+                    let _ = crate::adb::run_adb(
+                        &app,
+                        &["-s", &serial, "shell", &open_on_desktop_command(&pkg, display)],
+                    );
+                });
+                true
             } else if cmd == "qs" {
                 // Quick-settings toggle from the taskbar tray. arg is
                 // "<what>.on" / "<what>.off" (dots pass the charset check).
@@ -3668,8 +3688,22 @@ impl Enforcer {
                 pkgs.push(p);
             }
         }
+        let serial = self.key.split('|').next().unwrap_or("").to_string();
+        let own = crate::apps::packages_open(&serial);
+        for p in &own {
+            if !pkgs.contains(&p.as_str()) {
+                pkgs.push(p);
+            }
+        }
         let pkgs = pkgs.join(",");
         self.ticks = self.ticks.wrapping_add(1);
+        if self.own_windows.is_none() {
+            self.own_windows = self
+                .run("getprop ro.product.manufacturer")
+                .filter(|m| !m.trim().is_empty())
+                .map(|m| crate::apps::opens_for_desktop(&m));
+        }
+        let own = self.own_windows.unwrap_or(false);
         // the request pump asks for a resync when it changes state the
         // taskbar mirrors (currently the PC-window fullscreen flag)
         let forced = self.shared.resync.swap(false, Ordering::SeqCst);
@@ -3684,7 +3718,7 @@ impl Enforcer {
             // receiver reads the extras it knows by name and ignores the rest.
             let tp = crate::gestures::host_has_touchpad();
             self.run_bg(&format!(
-                "am broadcast -a com.ccrstech.openandroiddex.launcher.RUNNING --ei seq {seq} --ez fs {fs} --ez tp {tp} --es pkgs '{pkgs}'"
+                "am broadcast -a com.ccrstech.openandroiddex.launcher.RUNNING --ei seq {seq} --ez fs {fs} --ez tp {tp} --ez own {own} --es pkgs '{pkgs}'"
             ));
             // -p, unlike RUNNING above: this one carries a credential, and
             // RUNNING is deliberately unaddressed so any receiver of ours can
@@ -4002,6 +4036,14 @@ impl Enforcer {
     }
 }
 
+/// Starts `pkg`'s launcher activity in a freeform window on the desktop.
+fn open_on_desktop_command(pkg: &str, display: i32) -> String {
+    format!(
+        "am start --display {display} --windowingMode 5 -n \"$(cmd package resolve-activity --brief \
+         -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {pkg} | tail -n 1)\""
+    )
+}
+
 /// Grants the launcher's overlay permission if the phone has withdrawn it, and says so.
 fn keep_overlay_command() -> String {
     let op = format!("{} SYSTEM_ALERT_WINDOW", crate::adb::LAUNCHER_PACKAGE);
@@ -4124,6 +4166,7 @@ fn spawn_freeform_enforcer(
                 last_display: -1,
                 phone_aspect: 1080.0 / 2340.0,
                 default_freeform: false,
+                own_windows: None,
                 undo_globals,
                 // As if just started: the deploy starts the daemon itself a
                 // moment after the display comes up, and a second start racing

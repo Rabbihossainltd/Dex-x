@@ -4,7 +4,7 @@
  * 1280×720, 1600×900, 1920×1080, and 2560×1440 virtual displays.
  */
 
-export type KeymapNodeKind = "tap" | "joystick" | "swipe";
+export type KeymapNodeKind = "tap" | "joystick" | "aim" | "swipe";
 
 export interface KeymapNode {
   id: string;
@@ -89,6 +89,7 @@ export function formatKeyBadge(code: string): string {
   if (code === "WASD") return "WASD";
   if (code === "MouseLeft") return "LMB";
   if (code === "MouseRight") return "RMB";
+  if (code === "Mouse") return "MOUSE";
   if (code === "Space") return "SPACE";
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);

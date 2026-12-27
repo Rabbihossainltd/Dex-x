@@ -26,7 +26,7 @@ fn with_wm<T>(f: impl FnOnce(&WmClient) -> T) -> T {
 #[serde(rename_all = "camelCase")]
 pub struct KeymapNode {
     pub id: String,
-    /// "tap" | "joystick" | "swipe"
+    /// "tap" | "joystick" | "aim" | "swipe"
     pub kind: String,
     pub label: String,
     /// Keyboard event.code (e.g. "KeyF", "Space", "MouseLeft", "WASD")
@@ -125,6 +125,7 @@ pub fn default_profiles() -> Vec<GameProfile> {
                 KeymapNode { id: "prone".into(), kind: "tap".into(), label: "Prone".into(), key: "KeyZ".into(), x: 0.78, y: 0.91, radius: 0.05, end_x: None, end_y: None, slot: 5 },
                 KeymapNode { id: "reload".into(), kind: "tap".into(), label: "Reload".into(), key: "KeyR".into(), x: 0.72, y: 0.86, radius: 0.05, end_x: None, end_y: None, slot: 6 },
                 KeymapNode { id: "pickup".into(), kind: "tap".into(), label: "Loot / Use".into(), key: "KeyF".into(), x: 0.70, y: 0.55, radius: 0.05, end_x: None, end_y: None, slot: 7 },
+                KeymapNode { id: "aim".into(), kind: "aim".into(), label: "Aim".into(), key: "Mouse".into(), x: 0.55, y: 0.42, radius: 0.20, end_x: None, end_y: None, slot: 8 },
             ],
         },
         GameProfile {
@@ -139,6 +140,7 @@ pub fn default_profiles() -> Vec<GameProfile> {
                 KeymapNode { id: "crouch".into(), kind: "tap".into(), label: "Crouch".into(), key: "KeyC".into(), x: 0.90, y: 0.87, radius: 0.05, end_x: None, end_y: None, slot: 4 },
                 KeymapNode { id: "gloo".into(), kind: "tap".into(), label: "Gloo Wall".into(), key: "KeyQ".into(), x: 0.12, y: 0.56, radius: 0.05, end_x: None, end_y: None, slot: 5 },
                 KeymapNode { id: "reload".into(), kind: "tap".into(), label: "Reload".into(), key: "KeyR".into(), x: 0.83, y: 0.16, radius: 0.05, end_x: None, end_y: None, slot: 6 },
+                KeymapNode { id: "aim".into(), kind: "aim".into(), label: "Aim".into(), key: "Mouse".into(), x: 0.55, y: 0.42, radius: 0.20, end_x: None, end_y: None, slot: 7 },
             ],
         },
         GameProfile {
@@ -152,6 +154,7 @@ pub fn default_profiles() -> Vec<GameProfile> {
                 KeymapNode { id: "jump".into(), kind: "tap".into(), label: "Jump".into(), key: "Space".into(), x: 0.93, y: 0.78, radius: 0.05, end_x: None, end_y: None, slot: 3 },
                 KeymapNode { id: "slide".into(), kind: "tap".into(), label: "Crouch / Slide".into(), key: "KeyC".into(), x: 0.86, y: 0.89, radius: 0.05, end_x: None, end_y: None, slot: 4 },
                 KeymapNode { id: "reload".into(), kind: "tap".into(), label: "Reload".into(), key: "KeyR".into(), x: 0.76, y: 0.87, radius: 0.05, end_x: None, end_y: None, slot: 5 },
+                KeymapNode { id: "aim".into(), kind: "aim".into(), label: "Aim".into(), key: "Mouse".into(), x: 0.55, y: 0.42, radius: 0.20, end_x: None, end_y: None, slot: 6 },
             ],
         },
         GameProfile {
@@ -183,6 +186,38 @@ pub fn keymap_list_profiles(app: AppHandle) -> Result<Vec<GameProfile>, String> 
     }
     sanitize_profiles(&mut parsed);
     Ok(parsed)
+}
+
+/// Games one layout plays: the names its regions publish it by, or the pair a preset is for.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const SAME_GAME: &[&[&str]] = &[
+    &["com.tencent.ig", "com.pubg.imobile", "com.pubg.krmobile", "com.vng.pubgmobile", "com.rekoo.pubgm"],
+    &["com.dts.freefireth", "com.dts.freefiremax"],
+    &["com.activision.callofduty.shooter", "com.garena.game.codm"],
+    &["com.mobile.legends", "com.riotgames.league.wildrift"],
+];
+
+/// The layout for `pkg`: one made for it, else one made for the same game.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn layout_for(profiles: Vec<GameProfile>, pkg: &str) -> Option<Vec<KeymapNode>> {
+    let same = SAME_GAME.iter().find(|g| g.contains(&pkg)).copied().unwrap_or(&[]);
+    let at = profiles
+        .iter()
+        .position(|p| p.package_name == pkg)
+        .or_else(|| profiles.iter().position(|p| same.contains(&p.package_name.as_str())))?;
+    profiles.into_iter().nth(at).map(|p| p.nodes).filter(|n| !n.is_empty())
+}
+
+/// The keys `pkg`'s own window plays it with, if a layout is saved for it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn keys_for(app: &AppHandle, pkg: &str) -> Option<Vec<KeymapNode>> {
+    match keymap_list_profiles(app.clone()) {
+        Ok(profiles) => layout_for(profiles, pkg),
+        Err(e) => {
+            log::warn!("keymap: {e}");
+            None
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -277,6 +312,18 @@ mod tests {
                 assert!(n.slot < 10);
             }
         }
+    }
+
+    #[test]
+    fn a_layout_is_found_by_its_app_first_and_its_game_second() {
+        let mut profiles = default_profiles();
+        assert_eq!(layout_for(profiles.clone(), "com.pubg.imobile").unwrap().len(), profiles[0].nodes.len());
+        assert!(layout_for(profiles.clone(), "com.android.settings").is_none());
+        let mut own = profiles[0].clone();
+        own.package_name = "com.pubg.imobile".into();
+        own.nodes.truncate(1);
+        profiles.push(own);
+        assert_eq!(layout_for(profiles, "com.pubg.imobile").unwrap().len(), 1);
     }
 
     #[test]

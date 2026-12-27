@@ -277,6 +277,11 @@ pub trait Host: Send + Sync {
     /// opening its app from the page does. Nothing for one showing its app.
     #[cfg_attr(not(windows), allow(dead_code))]
     fn activated(&self) {}
+    /// The keys a game in this window is played with, if it has a layout (keymap.rs).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn game_keys(&self) -> Option<Vec<crate::keymap::KeymapNode>> {
+        None
+    }
 }
 
 /// One window's link: what both its sides and its threads share.

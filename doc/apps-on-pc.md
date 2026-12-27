@@ -647,6 +647,26 @@ Not done, and why:
   On Linux they write no desktop entry, and their windows match an installed
   copy's all the same.
 
+## From the desktop, on a Xiaomi phone
+
+HyperOS draws every freeform window at 0.7 of its size in a frame of its own, and
+the launcher's request for scale 1 did not change that. So on a Xiaomi phone
+(`ro.product.manufacturer`) the desktop opens an app here instead: the launcher
+queues `own <package>`, and `apps::open_from_desktop` opens or focuses its window.
+If that fails, the app opens on the desktop as before.
+
+The desktop's taskbar lists these windows with its own. On Windows they stay over
+the desktop when it is clicked, except maximised or full screen. An app started
+from a notification, a widget or another app still opens on the desktop.
+
+## Playing a game
+
+A game's window plays the layout saved for its package in the Keymapper (Windows
+only). F1 starts it and gives the keyboard and mouse back; leaving the window stops
+it. With a Mouse Aim node the cursor is held and the mouse drags one finger, put
+down again at its middle when it leaves the node's circle. The touches go over the
+window's own connection (`TOUCH`, 0x24), so no desktop has to be running.
+
 ## Phone or tablet
 
 An Android app lays itself out for the room it has. Most apps that have a

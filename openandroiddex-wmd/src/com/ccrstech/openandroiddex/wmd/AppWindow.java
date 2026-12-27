@@ -267,6 +267,7 @@ final class AppWindow implements StreamEncoder.Output, AppVideo.Gate {
             until = SystemClock.uptimeMillis() + AWAY_MS;
         }
         if (input != null) input.releaseAll();
+        GameTouch.releaseAll(displayId);
         AppServer.log("window " + serial + " (" + pkg + "): the computer's connection went; the app stays on its display for "
                 + AWAY_MS / 1000 + " s, for the computer to come back");
         synchronized (this) {
@@ -466,6 +467,7 @@ final class AppWindow implements StreamEncoder.Output, AppVideo.Gate {
         server.forget(this);
         server.drags().unwatch(this);
         if (input != null) input.releaseAll();
+        GameTouch.releaseAll(displayId);
         if (display != null && xid != 0) {
             // A Linux window's task belongs on no phone screen: it goes, and its
             // app is asked to close the window — which it may keep, for unsaved
@@ -857,7 +859,8 @@ final class AppWindow implements StreamEncoder.Output, AppVideo.Gate {
             byte[] d = m.data;
             // Someone using the window, not the window's own bookkeeping: an ack,
             // or the clock's ping every 2 s, which kept the watcher busy for good.
-            if (m.type == Wire.POINTER || m.type == Wire.SCROLL || m.type == Wire.KEY || m.type == Wire.TEXT) {
+            if (m.type == Wire.POINTER || m.type == Wire.SCROLL || m.type == Wire.KEY || m.type == Wire.TEXT
+                    || m.type == Wire.TOUCH) {
                 inputAt = SystemClock.uptimeMillis();
             }
             switch (m.type) {
@@ -888,6 +891,15 @@ final class AppWindow implements StreamEncoder.Output, AppVideo.Gate {
                     if (d.length > 0) {
                         keyboardHere();
                         input.text(new String(d, StandardCharsets.UTF_8));
+                    }
+                    break;
+                case Wire.TOUCH:
+                    if (d.length < 6) break;
+                    if (d[1] == 3) {
+                        GameTouch.releaseAll(displayId);
+                    } else if (d[0] >= 0 && d[0] < GameTouch.MAX_SLOTS) {
+                        GameTouch.touch(null, displayId, d[0], d[1] == 0 ? "up" : d[1] == 1 ? "down" : "move",
+                                Wire.u16(d, 2), Wire.u16(d, 4));
                     }
                     break;
                 case Wire.JSON: {
