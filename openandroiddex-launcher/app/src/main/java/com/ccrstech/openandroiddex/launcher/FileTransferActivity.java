@@ -276,10 +276,12 @@ public class FileTransferActivity extends Activity {
         IntentFilter filesFilter = new IntentFilter(LauncherActivity.ACTION_FILES);
         IntentFilter closeFilter = new IntentFilter(LauncherActivity.ACTION_CLOSE_WINDOW);
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(filesReceiver, filesFilter, Context.RECEIVER_EXPORTED);
+            registerReceiver(filesReceiver, filesFilter,
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS, null, Context.RECEIVER_EXPORTED);
             registerReceiver(closeReceiver, closeFilter, Context.RECEIVER_NOT_EXPORTED);
         } else {
-            registerReceiver(filesReceiver, filesFilter);
+            registerReceiver(filesReceiver, filesFilter,
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS, null);
             registerReceiver(closeReceiver, closeFilter);
         }
 
@@ -692,7 +694,7 @@ public class FileTransferActivity extends Activity {
      */
     private void renderNotice(Pane pane) {
         pane.notice.removeAllViews();
-        boolean show = !pane.isHost && !WebFiles.hasAllFiles();
+        boolean show = !pane.isHost && !WebFiles.hasAllFiles(this);
         pane.notice.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) return;
         TextView text = new TextView(this);

@@ -195,6 +195,22 @@ final class CaptionRule {
     }
 
     /**
+     * What a task has reserved at its top, px, given how far its app bounds start below it.
+     *
+     * @param aligned whether the app bounds share the task's other three edges. An override
+     *                left behind by a move does not, and its distance says how far the window
+     *                travelled, not how tall a caption is.
+     */
+    static int reserved(int appTopBelow, boolean aligned) {
+        return aligned && appTopBelow > 0 ? appTopBelow : 0;
+    }
+
+    /** The part of that which is the platform's: all of it, or none when the strip is ours. */
+    static int platformInset(int reserved, boolean ours) {
+        return ours ? 0 : reserved;
+    }
+
+    /**
      * Which of the two shapes the platform's caption has on this task.
      *
      * <p>They are not the same thing and they are not in the same place:
@@ -230,6 +246,27 @@ final class CaptionRule {
      */
     static int barTop(int taskTop, int shape, int captionPx) {
         return shape == CAPTION_WINDOW ? taskTop - captionPx : taskTop;
+    }
+
+    /**
+     * How long a hide gets to land before we stop pinning its window. Only reached when
+     * the hide genuinely failed; one that runs is observed committed well inside it.
+     */
+    static final long HIDE_GRACE_MS = 2_000L;
+
+    /**
+     * Whether a window we put away is back on screen.
+     *
+     * <p>"Visible" alone is not the answer. The hide is applied in a transition and the
+     * flag flips when that commits, a few hundred ms later, while the poll runs several
+     * times before — so the first reading after every minimise is "visible". Taking it at
+     * its word dropped the window from the taskbar the instant it was minimised.
+     *
+     * @param landed whether the task has been seen hidden since
+     * @param ageMs  how long ago the hide was asked for
+     */
+    static boolean cameBack(boolean visible, boolean landed, long ageMs) {
+        return visible && (landed || ageMs > HIDE_GRACE_MS);
     }
 
     /** Drop the measurement for a task that is gone, so a reused id is measured again. */

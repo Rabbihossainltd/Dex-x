@@ -4,6 +4,7 @@ import {
   clamp01,
   formatKeyBadge,
   joystickOffset,
+  mouseCode,
   nextFreeSlot,
   toDisplayPx,
   type GameDisplayInfo,
@@ -40,12 +41,13 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
   const activeProfile = profiles.find((p) => p.id === activeId) ?? profiles[0] ?? null;
   const selectedNode = activeProfile?.nodes.find((n) => n.id === selectedNodeId) ?? null;
 
-  const notify = useCallback(
-    (msg: string, tone: "info" | "ok" | "warn" | "bad" = "info") => {
-      onNotify?.(msg, tone);
-    },
-    [onNotify],
-  );
+  // Through a ref: the caller passes a new function on every render, and an effect that
+  // depended on it loaded the saved profiles again over edits not saved yet.
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+  const notify = useCallback((msg: string, tone: "info" | "ok" | "warn" | "bad" = "info") => {
+    onNotifyRef.current?.(msg, tone);
+  }, []);
 
   // Load saved profiles & starter presets when opened.
   useEffect(() => {
@@ -53,30 +55,36 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
     invoke<GameProfile[]>("keymap_list_profiles")
       .then((list) => {
         setProfiles(list);
-        if (list.length > 0 && !list.some((p) => p.id === activeId)) {
-          setActiveId(list[0].id);
-        }
+        setActiveId((id) => (list.length > 0 && !list.some((p) => p.id === id) ? list[0].id : id));
         setDirty(false);
       })
       .catch((e) => notify(`Failed to load keymap profiles: ${String(e)}`, "bad"));
 
     const poll = () => {
       invoke<GameDisplayInfo | null>("keymap_display_info")
-        .then((info) => setDisplayInfo(info))
+        .then((info) =>
+          setDisplayInfo((was) => (JSON.stringify(was) === JSON.stringify(info) ? was : info)),
+        )
         .catch(() => setDisplayInfo(null));
     };
     poll();
     const timer = window.setInterval(poll, 2500);
     return () => window.clearInterval(timer);
-  }, [open, activeId, notify]);
+  }, [open, notify]);
+
+  // The numbers and not the object: the app in front is in it too, and a change of that
+  // must not let go of the keys being held.
+  const displayId = displayInfo?.displayId ?? null;
+  const displayW = displayInfo?.width ?? 0;
+  const displayH = displayInfo?.height ?? 0;
 
   const releaseAll = useCallback(() => {
     heldKeysRef.current.clear();
     joystickDownRef.current = false;
-    if (displayInfo) {
-      invoke("keymap_release_all", { displayId: displayInfo.displayId }).catch(() => {});
+    if (displayId !== null) {
+      invoke("keymap_release_all", { displayId }).catch(() => {});
     }
-  }, [displayInfo]);
+  }, [displayId]);
 
   // Ensure no stuck touch/key remains if panel closes or loses focus in PLAY mode.
   useEffect(() => {
@@ -88,12 +96,12 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
 
   // Live multi-touch keyboard bridge in PLAY mode.
   useEffect(() => {
-    if (!open || !playMode || !activeProfile || !displayInfo) return;
+    if (!open || !playMode || !activeProfile || displayId === null) return;
 
     const sendTouch = (slot: number, action: "down" | "move" | "up", nx: number, ny: number) => {
-      const px = toDisplayPx(nx, ny, displayInfo.width, displayInfo.height);
+      const px = toDisplayPx(nx, ny, displayW, displayH);
       invoke("keymap_touch", {
-        displayId: displayInfo.displayId,
+        displayId,
         slot,
         action,
         x: px.x,
@@ -104,14 +112,14 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
     const updateJoystick = () => {
       const joy = activeProfile.nodes.find((n) => n.kind === "joystick");
       if (!joy) return;
-      const radiusPx = joy.radius * Math.min(displayInfo.width, displayInfo.height);
+      const radiusPx = joy.radius * Math.min(displayW, displayH);
       const { dx, dy, active } = joystickOffset(heldKeysRef.current, radiusPx);
-      const center = toDisplayPx(joy.x, joy.y, displayInfo.width, displayInfo.height);
+      const center = toDisplayPx(joy.x, joy.y, displayW, displayH);
       if (active) {
         const action = joystickDownRef.current ? "move" : "down";
         joystickDownRef.current = true;
         invoke("keymap_touch", {
-          displayId: displayInfo.displayId,
+          displayId,
           slot: joy.slot,
           action,
           x: Math.round(center.x + dx),
@@ -120,13 +128,38 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
       } else if (joystickDownRef.current) {
         joystickDownRef.current = false;
         invoke("keymap_touch", {
-          displayId: displayInfo.displayId,
+          displayId,
           slot: joy.slot,
           action: "up",
           x: center.x,
           y: center.y,
         }).catch(() => {});
       }
+    };
+
+    const tapFor = (code: string) => activeProfile.nodes.find((n) => n.kind === "tap" && n.key === code);
+
+    // Only with a pad on the profile, and not a key given to a button of its own.
+    const hasPad = activeProfile.nodes.some((n) => n.kind === "joystick");
+    const steers = (code: string) =>
+      hasPad &&
+      !tapFor(code) &&
+      ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code);
+
+    // Mouse buttons play from the layout only: anywhere else they are this panel's own.
+    const onMouseDown = (e: MouseEvent) => {
+      const code = mouseCode(e.button);
+      const match = code && tapFor(code);
+      if (!code || !match || !canvasRef.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      heldKeysRef.current.add(code);
+      sendTouch(match.slot, "down", match.x, match.y);
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      const code = mouseCode(e.button);
+      if (!code || !heldKeysRef.current.delete(code)) return;
+      const match = tapFor(code);
+      if (match) sendTouch(match.slot, "up", match.x, match.y);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -146,7 +179,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
       if (e.repeat) return;
 
       heldKeysRef.current.add(e.code);
-      if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+      if (steers(e.code)) {
         e.preventDefault();
         updateJoystick();
         return;
@@ -160,7 +193,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
 
     const onKeyUp = (e: KeyboardEvent) => {
       heldKeysRef.current.delete(e.code);
-      if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+      if (steers(e.code)) {
         updateJoystick();
         return;
       }
@@ -174,14 +207,18 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mouseup", onMouseUp);
     window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mouseup", onMouseUp);
       window.removeEventListener("blur", onBlur);
       releaseAll();
     };
-  }, [open, playMode, activeProfile, displayInfo, releaseAll, notify]);
+  }, [open, playMode, activeProfile, displayId, displayW, displayH, releaseAll, notify]);
 
   // Key capture for rebinding selected node.
   useEffect(() => {
@@ -197,8 +234,21 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
       setRebinding(false);
       notify(`Bound to ${formatKeyBadge(e.code)}`, "ok");
     };
+    const onButton = (e: MouseEvent) => {
+      const code = mouseCode(e.button);
+      if (!code || !canvasRef.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      updateNode(selectedNodeId, { key: code });
+      setRebinding(false);
+      notify(`Bound to ${formatKeyBadge(code)}`, "ok");
+    };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("mousedown", onButton, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("mousedown", onButton, true);
+    };
   });
 
   const mutateProfile = (fn: (p: GameProfile) => GameProfile) => {
@@ -217,6 +267,10 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
   const addNode = (kind: "tap" | "joystick") => {
     if (!activeProfile) return;
     const slot = nextFreeSlot(activeProfile.nodes);
+    if (slot === null) {
+      notify("A layout holds 10 controls, one for each finger. Delete one to add another.", "warn");
+      return;
+    }
     const id = `${kind}-${Date.now().toString(36)}`;
     const node: KeymapNode =
       kind === "joystick"
@@ -374,7 +428,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
                 onClick={() => setRebinding(true)}
                 className="rounded border border-sky-400/50 bg-sky-500/20 px-2 py-1 text-sky-200 hover:bg-sky-500/30"
               >
-                {rebinding ? "Press any key (Esc cancels)…" : `Rebind (${formatKeyBadge(selectedNode.key)})`}
+                {rebinding ? "Press a key, or click the layout (Esc cancels)…" : `Rebind (${formatKeyBadge(selectedNode.key)})`}
               </button>
               <button
                 type="button"
@@ -405,6 +459,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
             onPointerMove={onCanvasPointerMove}
             onPointerUp={onCanvasPointerUp}
             onPointerLeave={onCanvasPointerUp}
+            onContextMenu={(e) => e.preventDefault()}
             className="relative mx-auto aspect-video w-full max-w-4xl select-none overflow-hidden rounded-lg border border-white/15 bg-[radial-gradient(circle_at_center,#1b2434_0%,#0c1017_100%)]"
           >
             {/* Subtle guide grid */}
@@ -420,6 +475,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
                   type="button"
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    if (rebinding) return;
                     setSelectedNodeId(node.id);
                     if (!playMode) {
                       dragRef.current = { id: node.id, startX: e.clientX, startY: e.clientY };

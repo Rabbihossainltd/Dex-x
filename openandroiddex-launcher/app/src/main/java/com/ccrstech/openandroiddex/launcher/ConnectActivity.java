@@ -107,9 +107,11 @@ public class ConnectActivity extends android.app.Activity {
         super.onResume();
         IntentFilter f = new IntentFilter(LauncherActivity.ACTION_FILES);
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(beacon, f, Context.RECEIVER_EXPORTED);
+            registerReceiver(beacon, f,
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS, null, Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(beacon, f);
+            registerReceiver(beacon, f,
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS, null);
         }
         tick.run();
     }

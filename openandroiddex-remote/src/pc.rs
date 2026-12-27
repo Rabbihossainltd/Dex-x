@@ -436,10 +436,14 @@ impl Client {
         if !PairKeys::verify(&expected, response.proof.as_deref().unwrap_or("")) {
             return Err(PairFailure::Invalid);
         }
+        let user = response.user.unwrap_or_else(|| crate::phone::GUEST_USER.into());
+        if !crate::computer::valid_user(&user) {
+            return Err(PairFailure::Invalid);
+        }
         Ok(Paired {
             id,
             name: response.name.unwrap_or_else(|| "Phone".into()),
-            user: response.user.unwrap_or_else(|| crate::phone::GUEST_USER.into()),
+            user,
             host_key,
         })
     }

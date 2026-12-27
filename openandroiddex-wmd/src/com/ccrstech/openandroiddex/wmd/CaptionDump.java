@@ -35,6 +35,14 @@ final class CaptionDump {
     private CaptionDump() {
     }
 
+    /**
+     * The title the launcher gives the bars it draws itself (CaptionFallback.BAR_TITLE).
+     * One of those is exactly caption-shaped, so counting it made our own bar the
+     * platform's: it was then moved up over a caption that was not there, stopped matching,
+     * and moved back, every few seconds.
+     */
+    static final String OUR_BAR = "dex-caption";
+
     /** A window line's own header, which carries the owner it belongs to. */
     private static final Pattern HEADER = Pattern.compile("Window #\\d+ (Window\\{.*?\\}:?.*)");
     private static final Pattern FRAME = Pattern.compile(
@@ -72,6 +80,7 @@ final class CaptionDump {
         int best = 0;
         for (Win w : parse(dump)) {
             if (!w.hasFrame || w.display != display) continue;
+            if (w.title.contains(OUR_BAR)) continue;
             if (Math.abs(w.left - left) > 2 || Math.abs(w.right - right) > 2) continue;
             if (Math.abs(w.top - top) > 2) continue;
             int h = w.bottom - w.top;

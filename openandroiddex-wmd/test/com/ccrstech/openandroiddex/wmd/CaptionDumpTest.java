@@ -65,6 +65,11 @@ public final class CaptionDumpTest {
         expect("a caption-shaped window taller than the caller allows is rejected",
                 CaptionDump.captionHeight(DUMP, 2, 120, 240, 900, "com.example.alpha", 40) == 0, "");
 
+        // The bar the launcher drew is caption-shaped and in the caption's place.
+        String ours = DUMP.replace("com.example.alpha/com.example.alpha.MainActivity", "dex-caption");
+        expect("our own bar is not the platform's caption",
+                CaptionDump.captionHeight(ours, 2, 120, 240, 900, "com.example.alpha", 300) == 0, "");
+
         // Garbage in, nothing out — never a crash on a phone whose dump format differs.
         expect("an empty dump answers 0",
                 CaptionDump.captionHeight("", 2, 120, 240, 900, "x", 300) == 0, "");

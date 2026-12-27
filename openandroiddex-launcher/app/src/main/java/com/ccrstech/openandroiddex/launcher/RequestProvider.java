@@ -156,9 +156,22 @@ public class RequestProvider extends ContentProvider {
                 .edit().putString(KEY_QUEUE, sb.toString()).apply();
     }
 
+    /**
+     * Only the PC's shell, or this app. The provider has to be exported for `content` to
+     * reach it, and that let any app on the phone read the queue and empty it.
+     */
+    private static void requirePc() {
+        int uid = android.os.Binder.getCallingUid();
+        if (uid != android.os.Process.SHELL_UID && uid != 0
+                && uid != android.os.Process.myUid()) {
+            throw new SecurityException("not for uid " + uid);
+        }
+    }
+
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {
+        requirePc();
         boolean v2 = uri.getPath() != null && uri.getPath().contains("v2");
         synchronized (QUEUE) {
             if (v2) {
@@ -173,6 +186,7 @@ public class RequestProvider extends ContentProvider {
                 String[] row = QUEUE.poll();
                 cursor.addRow(new String[]{row[1], row[2]});
             }
+            save();
             return cursor;
         }
     }
@@ -190,6 +204,7 @@ public class RequestProvider extends ContentProvider {
     /** Ack from the PC: `--where "id<=N"` drops the executed rows. */
     @Override
     public int delete(Uri uri, String selection, String[] selectionArgs) {
+        requirePc();
         if (selection == null) return 0;
         long upTo;
         try {

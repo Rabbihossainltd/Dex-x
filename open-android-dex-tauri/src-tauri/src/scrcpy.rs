@@ -2410,6 +2410,14 @@ const ARM_EVERY_TICKS: u32 = 12;
 /// enforcer re-arming in between, and that gap must not read as a pulled cable.
 const RESTART_TTL_SECS: u32 = 60;
 
+/// What the enforcer arms with: the longer of the two while a restart is under way. It
+/// keeps running until scrcpy is actually gone, and its next re-arm put the ten seconds
+/// back over the restart's sixty.
+fn watchdog_ttl() -> u32 {
+    let restarting = LAST_RESTART.lock().unwrap().is_some_and(|t| t.elapsed() < RESTART_COOLDOWN);
+    if restarting { RESTART_TTL_SECS } else { WATCHDOG_TTL_SECS }
+}
+
 /// How many times one steal of one window is fought before letting it go.
 ///
 /// Deliberately small. The budget is refunded the moment the window is seen back home, so
@@ -3444,6 +3452,17 @@ impl RequestPump {
                         false
                     }
                 }
+            } else if cmd == "restart" && arg == "wmd" {
+                // The tray's "start it again" for a window daemon that is gone: only that,
+                // not the desktop and everything open on it.
+                let serial = self.key.split('|').next().unwrap_or("").to_string();
+                log::info!("request-pump [{}] window daemon restart requested", self.key);
+                let app = self.app.clone();
+                thread::spawn(move || {
+                    crate::adb::start_wmd(&app, &serial);
+                    crate::adb::forward_wm_port(&app, &serial);
+                });
+                true
             } else if cmd == "restart" {
                 // Stream settings only take at spawn time. The webview owns
                 // the session lifecycle, so it is told to cycle the desktop.
@@ -3904,7 +3923,7 @@ impl Enforcer {
             let serial = self.key.split('|').next().unwrap_or("").to_string();
             self.undo_globals = crate::adb::undo_globals_script(&self.app, &serial);
         }
-        if self.ticks % ARM_EVERY_TICKS == 0 && !self.wm.arm(WATCHDOG_TTL_SECS, &self.undo_globals)
+        if self.ticks % ARM_EVERY_TICKS == 0 && !self.wm.arm(watchdog_ttl(), &self.undo_globals)
         {
             // Unreachable daemon. Usually it is simply not running, but it is
             // also what a reconnect looks like: adb forwards die with the
@@ -3931,13 +3950,13 @@ impl Enforcer {
                 // Ultra, 2026-10-20: the daemon gone within seconds of every
                 // such plug-in, and with it the window chrome and the dead-man
                 // switch for the rest of the session. Started again, and armed.
-                if !self.wm.arm(WATCHDOG_TTL_SECS, &self.undo_globals)
+                if !self.wm.arm(watchdog_ttl(), &self.undo_globals)
                     && self.wmd_restarted_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(10))
                 {
                     self.wmd_restarted_at = Some(Instant::now());
                     log::info!("freeform-enforcer [{}] the window daemon is gone — starting it again", self.key);
                     crate::adb::start_wmd(&self.app, &serial);
-                    if self.wm.arm(WATCHDOG_TTL_SECS, &self.undo_globals) {
+                    if self.wm.arm(watchdog_ttl(), &self.undo_globals) {
                         log::info!("freeform-enforcer [{}] the window daemon is back and armed", self.key);
                     }
                 }
@@ -4991,11 +5010,18 @@ fn shut_down(child: &Mutex<Child>) {
     #[cfg(unix)]
     {
         const SIGTERM: i32 = 15;
-        let pid = child.lock().unwrap().id() as i32;
+        let mut held = child.lock().unwrap();
+        // Already gone and reaped: the number may be another process's by now.
+        if matches!(held.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let pid = held.id() as i32;
         // scrcpy installs a handler for this — it is the path Ctrl+C already
         // takes — and turns it into an SDL quit, which is the same teardown
         // the window's close button runs.
-        if unsafe { kill(pid, SIGTERM) } == 0 {
+        let asked = unsafe { kill(pid, SIGTERM) } == 0;
+        drop(held);
+        if asked {
             let deadline = Instant::now() + EXIT_GRACE;
             while Instant::now() < deadline {
                 // try_wait caches the status, so the monitor thread polling

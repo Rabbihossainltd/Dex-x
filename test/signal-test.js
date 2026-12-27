@@ -5,8 +5,10 @@
 // server's own frame handling rather than a library's.
 const { spawn } = require('child_process');
 const crypto = require('crypto');
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
+const os = require('os');
 const path = require('path');
 
 const SERVER = path.join(__dirname, '..', 'openandroiddex-signal', 'server.js');
@@ -133,10 +135,17 @@ function get(path_) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
+  // A page of the test's own: the viewer's is not in this repository.
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-signal-'));
+  const pages = path.join(site, 'public');
+  fs.mkdirSync(pages);
+  fs.writeFileSync(path.join(pages, 'index.html'), '<title>Open Android DeX</title>');
+  fs.writeFileSync(path.join(site, 'secret.txt'), 'outside the page');
   const server = spawn(process.execPath, [SERVER], {
     env: Object.assign({}, process.env, {
       PORT: String(PORT),
       HOST: '127.0.0.1',
+      PUBLIC_DIR: pages,
       TURN_URL: 'turn:turn.example.com:3478',
       TURN_SECRET: 'test-secret',
       STUN_URL: 'stun:stun.example.com:3478',
@@ -151,9 +160,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
     console.log('http');
     const page = await get('/');
-    check('serves the viewer page', page.status === 200 && page.body.includes('Open Android DeX'),
-      page.status);
-    const traversal = await get('/../../server.js');
+    check('serves the viewer page', page.status === 200 && page.body.includes('Open Android DeX')
+      && page.headers['content-type'].startsWith('text/html'), page.status);
+    const traversal = await get('/../secret.txt');
     check('refuses a traversal', traversal.status === 404 || traversal.status === 403,
       traversal.status);
     const ice = await get('/ice');
@@ -231,6 +240,29 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await host2.connect('/signal');
     host2.send({ t: 'host', room: 'room-abc' });
     check('the phone can re-host its room', (await host2.next()).t === 'hosting');
+
+    // Reconnecting while the old socket still looks alive, into a room with nobody else in
+    // it: closing the old host empties the room, and the new one must still be in it.
+    const host3 = new Client();
+    await host3.connect('/signal');
+    host3.send({ t: 'host', room: 'room-abc' });
+    check('a second host takes the room over', (await host3.next()).t === 'hosting');
+    const late = new Client();
+    await late.connect('/signal');
+    late.send({ t: 'join', room: 'room-abc' });
+    check('and viewers find it there', (await late.next()).t === 'joined');
+    await host3.next();
+
+    late.send({ t: 'host', room: 'room-xyz' });
+    late.send({ t: 'ice', candidate: 'still a peer' });
+    check('a viewer cannot turn itself into a host', (await host3.next()).t === 'ice');
+
+    console.log('nothing a stranger sends stops the server');
+    late.send(null);
+    check('a request line URL cannot parse is refused', (await get('//')).status === 400);
+    check('and it is still serving', (await get('/ice')).status === 200);
+    late.close();
+    host3.close();
     host2.close();
 
     console.log(failures ? `\n${failures} FAILED` : '\nall checks passed');
@@ -239,6 +271,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     console.log('\nFAILED: ' + e.message);
   } finally {
     server.kill();
+    fs.rmSync(site, { recursive: true, force: true });
     // The port must be free again for the next run.
     await wait(200);
     process.exit(failures ? 1 : 0);

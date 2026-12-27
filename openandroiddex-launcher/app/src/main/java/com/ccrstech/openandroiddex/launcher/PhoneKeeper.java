@@ -104,10 +104,14 @@ final class PhoneKeeper {
         }
     }
 
+    /** One object, so that a queued pass can be taken back: `this::loop` is new each time. */
+    private final Runnable loopTask = this::loop;
+
     void kick() {
         if (running) return;
         running = true;
-        worker.post(this::loop);
+        worker.removeCallbacks(loopTask);
+        worker.post(loopTask);
     }
 
     void stop() {
@@ -124,7 +128,8 @@ final class PhoneKeeper {
         }
         if (!running) return;
         long spent = SystemClock.uptimeMillis() - started;
-        worker.postDelayed(this::loop, Math.max(50, POLL_MS - spent));
+        worker.removeCallbacks(loopTask);
+        worker.postDelayed(loopTask, Math.max(50, POLL_MS - spent));
     }
 
     private void pass() {
@@ -149,11 +154,15 @@ final class PhoneKeeper {
         List<WmClient.Task> phone = wm.list(Display.DEFAULT_DISPLAY);
         if (phone == null || phone.isEmpty()) return;
         DisplayMetrics dm = new DisplayMetrics();
+        int cutoutTop = 0;
         try {
             Display d = app.getSystemService(DisplayManager.class)
                     .getDisplay(Display.DEFAULT_DISPLAY);
             if (d == null) return;
             d.getRealMetrics(dm);
+            if (android.os.Build.VERSION.SDK_INT >= 29 && d.getCutout() != null) {
+                cutoutTop = d.getCutout().getSafeInsetTop();
+            }
         } catch (Throwable t) {
             return;
         }
@@ -165,7 +174,9 @@ final class PhoneKeeper {
             //    its own frame) on a task that is otherwise full screen — the
             //    app's content is 40 dp down with a black band above it.
             boolean freeform = t.isFreeform();
-            boolean stripped = t.appTop > t.top && t.appLeft == t.left
+            // The camera's own inset looks the same, on every full-screen app of a phone
+            // that has one: freed each second, for as long as it was open.
+            boolean stripped = t.appTop > t.top && t.appTop - t.top != cutoutTop && t.appLeft == t.left
                     && t.appRight == t.right && t.appBottom == t.bottom;
             if (!freeform && !stripped) continue;
             if (!freeform

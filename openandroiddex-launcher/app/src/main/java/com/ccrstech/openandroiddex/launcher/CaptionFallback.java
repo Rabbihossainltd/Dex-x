@@ -61,6 +61,8 @@ final class CaptionFallback {
     private static final long POLL_MS = 250L;
     /** Cadence while a finger is down on a bar or a grip. */
     private static final long POLL_BUSY_MS = 60L;
+    /** Our own bars' window title: how the daemon tells them from the platform's caption. */
+    static final String BAR_TITLE = "dex-caption";
     /** How far a resize grip reaches out, in dp. */
     private static final int EDGE_DP = 10;
 
@@ -113,6 +115,8 @@ final class CaptionFallback {
     private static final class Hid {
         final String pkg;
         final int display;
+        final long since = SystemClock.uptimeMillis();
+        boolean landed;                        // seen hidden since — see CaptionRule.cameBack
         long goneSince;                        // first pass it was missing, 0 = present
         long askedAt;                          // last time the daemon was asked
         /** How many times it has been asked and still existed — see {@link #askDelay}. */
@@ -223,7 +227,7 @@ final class CaptionFallback {
     private final HandlerThread thread;
     private final Handler worker;
     private volatile boolean running;
-    private int display = -1;
+    private volatile int display = -1;
     /** How long a hidden task may be missing before the daemon is asked if it is gone. */
     private static final long GRACE_FORGET_MS = 2_500L;
 
@@ -231,6 +235,8 @@ final class CaptionFallback {
     private static final long PROBE_TTL_MS = 4000L;
     /** Per task: {caption px, uptime of the probe} — see seenCaption(). */
     private final Map<Integer, long[]> probed = new ConcurrentHashMap<>();
+    /** Per task: when a strip was last asked for. Worker thread only. */
+    private final Map<Integer, Long> stripAsked = new java.util.HashMap<>();
     private long pausedUntil;
     private long hostWaitedSince;
 
@@ -241,18 +247,23 @@ final class CaptionFallback {
         worker = new Handler(thread.getLooper());
     }
 
+    /** One object, so that a queued pass can be taken back: `this::loop` is new each time. */
+    private final Runnable loopTask = this::loop;
+
     void kick() {
         if (running) return;
         running = true;
-        worker.post(this::loop);
+        worker.removeCallbacks(loopTask);
+        worker.post(loopTask);
     }
 
     void stop() {
         running = false;
-        // A reconnect creates a NEW display id. Keeping the old one meant every later
-        // list() asked about a display that no longer exists and returned null forever.
-        display = -1;
         worker.post(() -> {
+            // A reconnect creates a NEW display id. Keeping the old one meant every later
+            // list() asked about a display that no longer exists and returned null forever.
+            display = -1;
+            dropHomeCover();
             for (Bar b : new ArrayList<>(bars.values())) remove(b);
             bars.clear();
         });
@@ -271,7 +282,8 @@ final class CaptionFallback {
         if (!running) return;
         long spent = SystemClock.uptimeMillis() - started;
         long cadence = SystemClock.uptimeMillis() < pausedUntil ? POLL_BUSY_MS : POLL_MS;
-        worker.postDelayed(this::loop, Math.max(16, cadence - spent));
+        worker.removeCallbacks(loopTask);
+        worker.postDelayed(loopTask, Math.max(16, cadence - spent));
     }
 
     private void pass() {
@@ -309,12 +321,15 @@ final class CaptionFallback {
             if (t.taskId != baseId) showing.add(t);
         }
 
+        final long started = SystemClock.uptimeMillis();
+        stripAsked.keySet().retainAll(idsOf(tasks));
         List<Integer> live = new ArrayList<>();
         for (int ix = 0; ix < showing.size(); ix++) {
             WmClient.Task t = showing.get(ix);
             if (app.getPackageName().equals(t.pkg) && !isChrome(t)) {
                 continue;                       // the desktop itself is the background
             }
+            if (hidden.containsKey(t.taskId)) continue;   // on its way out: no new bar
             if (t.right - t.left < 120 || t.bottom - t.top < px + 60) continue;
 
             // WHO DRAWS THIS WINDOW — CaptionRule.owner(), which a test drives.
@@ -333,7 +348,8 @@ final class CaptionFallback {
             // top. A caption WINDOW sits above the task's frame, so covering it means
             // drawing above that frame — put the bar at `top` there and it lands UNDER the
             // platform's caption (two bars) while covering the app's own first rows.
-            final int shape = CaptionRule.captionShape(insetPx, seenPx, t.appTop == t.top);
+            final int shape = CaptionRule.captionShape(insetPx, seenPx,
+                    t.ourStrip || t.appTop == t.top);
             final int barPx = platformPx > 0 ? platformPx : px;
             // Never above the display: a caption window on a task flush with the top
             // edge is partly off-screen, and a bar at a negative y is not drawn at all.
@@ -363,7 +379,15 @@ final class CaptionFallback {
             // bookkeeping lives in CaptionService, which knows which strip it asked for;
             // a second renderer releasing them would be a strip/unstrip ping-pong on one
             // task's app bounds, and the window would flicker forever.
-            if (platformPx == 0 && t.appTop == t.top) wm.strip(display, t.taskId, px);
+            // Asked again at most every two seconds: a phone that takes the command and
+            // reserves nothing would otherwise be sent it on every pass, all session.
+            if (platformPx == 0 && !t.hasStrip(px)) {
+                Long asked = stripAsked.get(t.taskId);
+                if (asked == null || started - asked > 2_000L) {
+                    stripAsked.put(t.taskId, started);
+                    wm.strip(display, t.taskId, px);
+                }
+            }
             Bar b = bars.get(t.taskId);
             if (b == null) {
                 b = add(wc, t, barPx, barY);
@@ -400,8 +424,24 @@ final class CaptionFallback {
         // on several phones, which is exactly the reading that used to make a
         // minimised tile disappear. So the first miss only starts a clock, and the
         // daemon is asked — once, not once per pass — whether the task still exists.
+        //
+        // A window that is off screen and that nobody here remembers hiding is open too:
+        // this process restarted since, or another window covers it. Without the service
+        // this list is the only one the taskbar has for it, so it is taken in.
+        boolean adopted = false;
+        if (!service) {
+            for (WmClient.Task t : tasks) {
+                if (t.visible || !t.isFreeform() || t.taskId == baseId) continue;
+                if (t.pkg == null || t.pkg.isEmpty() || "?".equals(t.pkg)) continue;
+                if (app.getPackageName().equals(t.pkg) || hidden.containsKey(t.taskId)) continue;
+                Hid h = new Hid(t.pkg, display);
+                h.landed = true;
+                hidden.put(t.taskId, h);
+                adopted = true;
+            }
+        }
         if (!hidden.isEmpty()) {
-            boolean changed = false;
+            boolean changed = adopted;
             long now = SystemClock.uptimeMillis();
             for (Map.Entry<Integer, Hid> e : new ArrayList<>(hidden.entrySet())) {
                 WmClient.Task t = null;
@@ -421,11 +461,12 @@ final class CaptionFallback {
                             changed = true;
                         }
                     }
-                } else if (t.visible) {
+                } else if (!t.visible) {
+                    h.landed = true;
+                    h.goneSince = 0;               // hidden, and still there
+                } else if (CaptionRule.cameBack(true, h.landed, now - h.since)) {
                     hidden.remove(e.getKey());     // it is back on screen
                     changed = true;
-                } else {
-                    h.goneSince = 0;               // hidden, and still there
                 }
             }
             if (changed) notifyWatchers();
@@ -627,11 +668,16 @@ final class CaptionFallback {
             bottom = t.bottom;
         }
 
+        /** What a new rect must reserve: nothing under a caption that sits above the frame. */
+        int strip() {
+            return barY < top ? 0 : lp.height;
+        }
+
         void sync(WmClient.Task t, int px, int atY) {
-            right = t.right;
-            bottom = t.bottom;
-            if (t.left != left || t.top != top || barY != atY
-                    || lp.width != Math.max(1, right - left)) {
+            if (t.left != left || t.top != top || t.right != right || t.bottom != bottom
+                    || barY != atY || lp.height != px) {
+                right = t.right;
+                bottom = t.bottom;
                 left = t.left;
                 top = t.top;
                 lp.x = left;
@@ -657,6 +703,7 @@ final class CaptionFallback {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 android.graphics.PixelFormat.TRANSLUCENT);
+        lp.setTitle(BAR_TITLE);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.x = x;
         lp.y = y;
@@ -808,7 +855,9 @@ final class CaptionFallback {
                 hidden.put(taskId, new Hid(b.pkg, display));
                 notifyWatchers();
             }
-            wm.hide(display, taskId);
+            if (!wm.putAway(display, taskId)) {
+                DexLog.warn("caption", "the phone would not put task " + taskId + " away");
+            }
             if (b != null) remove(b);
         });
     }
@@ -834,9 +883,9 @@ final class CaptionFallback {
                 int h = (int) ((max[3] - max[1]) * 0.62f);
                 int l = max[0] + ((max[2] - max[0]) - w) / 2;
                 int t = max[1] + ((max[3] - max[1]) - h) / 2;
-                wm.resize(display, taskId, l, t, l + w, t + h, b.lp.height);
+                wm.resize(display, taskId, l, t, l + w, t + h, b.strip());
             } else {
-                wm.resize(display, taskId, max[0], max[1], max[2], max[3], b.lp.height);
+                wm.resize(display, taskId, max[0], max[1], max[2], max[3], b.strip());
             }
         });
     }
@@ -907,7 +956,7 @@ final class CaptionFallback {
         void place(Bar b) {
             int px = b.lp.height;
             int w = Math.max(size, b.right - b.left - size);
-            int h = Math.max(size, b.bottom - b.top - px * 2 - size);
+            int h = Math.max(size, b.bottom - b.top - px - size);
             switch (mode) {
                 case RIGHT:
                     lp.width = size;
@@ -962,7 +1011,7 @@ final class CaptionFallback {
                     int bottom = mode == RIGHT ? startBottom : startBottom + dy;
                     right = Math.max(bar.left + 240, right);
                     bottom = Math.max(bar.top + bar.lp.height + 160, bottom);
-                    wm.resize(display, bar.taskId, bar.left, bar.top, right, bottom, bar.lp.height);
+                    wm.drag(display, bar.taskId, bar.left, bar.top, right, bottom, bar.strip());
                     bar.right = right;
                     bar.bottom = bottom;
                     return true;
@@ -1009,11 +1058,14 @@ final class CaptionFallback {
                     moving = true;
                     int nx = Math.max(0, startLeft + dx);
                     int ny = Math.max(0, startTop + dy);
-                    wm.move(display, taskId, nx, ny);
+                    wm.moveFrame(display, taskId, nx, ny);
+                    b.right += nx - b.left;
+                    b.bottom += ny - b.top;
+                    b.barY = Math.max(0, ny + b.barY - b.top);
                     b.left = nx;
                     b.top = ny;
                     b.lp.x = nx;
-                    b.lp.y = ny;
+                    b.lp.y = b.barY;
                     try {
                         b.wmgr.updateViewLayout(b.root, b.lp);
                     } catch (Throwable ignored) {

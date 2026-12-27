@@ -41,6 +41,8 @@ final class WmClient {
         int appLeft, appTop, appRight, appBottom;
         String pkg = "";
         String activity = "";
+        /** The inset on this task is a strip WE reserved — see {@link WmClient#strips}. */
+        boolean ourStrip;
 
         boolean isFreeform() {
             return windowingMode == 5;
@@ -84,8 +86,18 @@ final class WmClient {
          * strip is ours to make.
          */
         int platformCaption() {
-            int d = appTop - top;
-            return d > 0 ? d : 0;
+            return CaptionRule.platformInset(reserved(), ourStrip);
+        }
+
+        /**
+         * What is reserved at the top of this task now, whoever asked for it; 0 when the
+         * app bounds are not this rect's at all. An override left behind by a move is
+         * absolute, so its distance from the task is how far the window travelled, not a
+         * caption — read as one it drew a title bar a third of the window tall.
+         */
+        int reserved() {
+            return CaptionRule.reserved(appTop - top, appLeft == left && appRight == right
+                    && appBottom == bottom);
         }
 
         /** Whether the platform itself is already insetting this task for a caption. */
@@ -93,6 +105,16 @@ final class WmClient {
             return platformCaption() > 0;
         }
     }
+
+    /**
+     * Tasks whose strip this app reserved, whichever renderer did. An app-bounds override
+     * replaces the inset WMS reports, so without this our own strip reads back as the
+     * platform's caption: on a phone that draws none the service then released it, handed
+     * the window to the other renderer, measured nothing, reserved it again — for ever.
+     * Static because both renderers have a client of their own and share the windows.
+     */
+    private static final java.util.Set<Integer> strips =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final HandlerThread thread = new HandlerThread("wm-client");
     private final Handler io;
@@ -235,6 +257,7 @@ final class WmClient {
             t.appBottom = Integer.parseInt(p[14]);
             t.pkg = p[15];
             t.activity = p[16];
+            t.ourStrip = strips.contains(t.taskId);
             return t;
         } catch (NumberFormatException e) {
             return null;
@@ -242,11 +265,15 @@ final class WmClient {
     }
 
     boolean strip(int displayId, int taskId, int px) {
-        return ok(request("STRIP " + displayId + " " + taskId + " " + px));
+        if (!ok(request("STRIP " + displayId + " " + taskId + " " + px))) return false;
+        strips.add(taskId);
+        return true;
     }
 
     boolean unstrip(int displayId, int taskId) {
-        return ok(request("UNSTRIP " + displayId + " " + taskId));
+        if (!ok(request("UNSTRIP " + displayId + " " + taskId))) return false;
+        strips.remove(taskId);
+        return true;
     }
 
     boolean move(int displayId, int taskId, int x, int y) {
@@ -381,12 +408,27 @@ final class WmClient {
         return ok(request("HIDE " + displayId + " " + taskId));
     }
 
+    /**
+     * {@link #hide}, or behind the desktop where the phone refuses to hide: the fullscreen
+     * launcher covers it, and {@link #show} raises it again either way.
+     */
+    boolean putAway(int displayId, int taskId) {
+        return hide(displayId, taskId) || sendToBack(displayId, taskId);
+    }
+
+    /** {@link #show}, back at the rect the window had before it was put away. */
+    boolean show(int displayId, int taskId, int[] rect, int stripPx) {
+        return ok(request("SHOW " + displayId + " " + taskId + " " + rect[0] + " " + rect[1]
+                + " " + rect[2] + " " + rect[3] + " " + stripPx));
+    }
+
     /** Un-minimise and raise. */
     boolean show(int displayId, int taskId) {
         return ok(request("SHOW " + displayId + " " + taskId));
     }
 
     boolean close(int taskId) {
+        strips.remove(taskId);
         return ok(request("CLOSE " + taskId));
     }
 
@@ -759,12 +801,18 @@ final class WmClient {
      */
     private synchronized String request(String command) {
         String reply = attempt(command);
-        if (reply != null) return reply;
+        // Not after a timeout. A daemon that is slow has the command and will run it, so
+        // sending it again closes a second window, or launches an app twice.
+        if (reply != null || timedOut) return reply;
         close();
         return attempt(command);
     }
 
+    /** The last attempt was sent and got no answer in time: it may still run. */
+    private boolean timedOut;
+
     private String attempt(String command) {
+        timedOut = false;
         if (!connect()) return null;
         try {
             out.println(command);
@@ -775,6 +823,10 @@ final class WmClient {
             String reply = in.readLine();
             if (reply == null) close();     // EOF: peer is gone
             return reply;
+        } catch (java.net.SocketTimeoutException e) {
+            timedOut = true;
+            close();
+            return null;
         } catch (Exception e) {
             close();
             return null;

@@ -253,7 +253,7 @@ impl Computer {
              # finds the phone by its key and carries the connection, end-to-end encrypted.\n",
         );
         let proxy_prefix = proxy.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
-        for p in &phones {
+        for p in phones.iter().filter(|p| valid_user(&p.user)) {
             conf.push_str(&format!(
                 "\n# {name}\n\
                  Host {alias}\n\
@@ -319,6 +319,17 @@ impl Computer {
         }
         Ok(())
     }
+}
+
+/// Whether a user name the phone sent may go into an ssh config block.
+///
+/// It is written into a file ssh reads commands from: a name with a line break in it
+/// would add options of its own, `ProxyCommand` among them.
+pub fn valid_user(user: &str) -> bool {
+    !user.is_empty()
+        && user.len() <= 32
+        && !user.starts_with('-')
+        && user.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// This computer's name, for the phone's list of computers.
@@ -468,6 +479,16 @@ mod tests {
         assert_eq!(slug("  Pixel (8) Pro!! "), "pixel-8-pro");
         assert_eq!(slug("Телефон"), "phone");
         assert!(slug(&"a b ".repeat(30)).len() <= 32);
+    }
+
+    #[test]
+    fn a_user_name_cannot_carry_ssh_options() {
+        for ok in ["root", "dex", "u0_a231", "first.last"] {
+            assert!(valid_user(ok), "{ok}");
+        }
+        for bad in ["", "root\n    ProxyCommand calc", "-oProxyCommand=x", "a b", "root#"] {
+            assert!(!valid_user(bad), "{bad:?}");
+        }
     }
 
     #[test]

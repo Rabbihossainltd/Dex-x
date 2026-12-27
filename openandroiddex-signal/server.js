@@ -120,8 +120,21 @@ function iceServers() {
 
 /* ── static + /ice ───────────────────────────────────────────────────── */
 
+/** The request's URL, or null: `GET //` is a line anyone can send and `new URL` throws on it. */
+function requestUrl(req) {
+  try {
+    return new URL(req.url, 'http://localhost');
+  } catch (e) {
+    return null;
+  }
+}
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  const url = requestUrl(req);
+  if (!url) {
+    res.writeHead(400).end('bad request');
+    return;
+  }
   if (url.pathname === '/ice') {
     const body = JSON.stringify(iceServers());
     res.writeHead(200, {
@@ -270,9 +283,9 @@ class Conn {
 }
 
 server.on('upgrade', (req, socket) => {
-  const url = new URL(req.url, 'http://localhost');
+  const url = requestUrl(req);
   const key = req.headers['sec-websocket-key'];
-  if (url.pathname !== '/signal' || !key) {
+  if (!url || url.pathname !== '/signal' || !key) {
     socket.destroy();
     return;
   }
@@ -289,9 +302,12 @@ server.on('upgrade', (req, socket) => {
 
 /** room id → { host: Conn, peers: Map<peerId, Conn> } */
 const rooms = new Map();
+/** Sockets in no room yet, which the sweep below would otherwise never see. */
+const unjoined = new Set();
 let peerCounter = 0;
 
 function attach(conn) {
+  unjoined.add(conn);
   conn.role = null;
   conn.room = null;
   conn.peerId = null;
@@ -303,10 +319,12 @@ function attach(conn) {
     } catch (e) {
       return;
     }
+    if (msg === null || typeof msg !== 'object') return;
     if (msg.t === 'ping') return;                 // the phone's keepalive
 
+    // Once per socket: a peer that turned host kept its place in the room it had joined.
     if (msg.t === 'host') {
-      becomeHost(conn, String(msg.room || ''));
+      if (conn.role === null) becomeHost(conn, String(msg.room || ''));
       return;
     }
     if (msg.t === 'join' && conn.role === null) {
@@ -316,7 +334,10 @@ function attach(conn) {
     relay(conn, msg);
   };
 
-  conn.onClose = () => detach(conn);
+  conn.onClose = () => {
+    unjoined.delete(conn);
+    detach(conn);
+  };
 }
 
 function becomeHost(conn, roomId) {
@@ -335,12 +356,12 @@ function becomeHost(conn, roomId) {
     // network simply has not said so yet. The newest one wins.
     room.host.close();
   }
-  if (!room) {
-    room = { host: null, peers: new Map() };
-    rooms.set(roomId, room);
-  }
+  if (!room) room = { host: null, peers: new Map() };
+  // After the close above, which takes an empty room out of the map.
+  rooms.set(roomId, room);
   room.host = conn;
   conn.role = 'host';
+  unjoined.delete(conn);
   conn.room = roomId;
   conn.send({ t: 'hosting', room: roomId });
   log(`room ${roomId}: host connected`);
@@ -359,6 +380,7 @@ function becomePeer(conn, roomId) {
   const peerId = 'p' + (++peerCounter);
   room.peers.set(peerId, conn);
   conn.role = 'peer';
+  unjoined.delete(conn);
   conn.room = roomId;
   conn.peerId = peerId;
   conn.send({ t: 'joined', peer: peerId });
@@ -405,6 +427,9 @@ function detach(conn) {
 /** Sockets that vanished without a FIN — common on mobile networks. */
 setInterval(() => {
   const now = Date.now();
+  for (const conn of [...unjoined]) {
+    if (now - conn.lastSeen > IDLE_MS) conn.close();
+  }
   for (const room of rooms.values()) {
     for (const conn of [room.host, ...room.peers.values()]) {
       if (conn && now - conn.lastSeen > IDLE_MS) conn.close();

@@ -298,7 +298,7 @@ check("minimise: a task missing from the polled list is checked before it is for
 
 check("minimise: closing and minimising collapse the window first",
       "animateOut(task, closedRect(task)" in caption_service
-      and "animateOut(task, minimisedRect(task)" in caption_service
+      and "animateOut(now, minimisedRect(now)" in caption_service
       and "animating.add(id);" in caption_service,
       "CaptionService.animateOut")
 
@@ -344,7 +344,7 @@ check("diagnostics: the accessibility windows on the desktop are in the report",
 wm_client = launcher("WmClient.java")
 check("caption: the platform's own caption height is read from the task",
       "int platformCaption()" in wm_client
-      and "int d = appTop - top;" in wm_client
+      and "CaptionRule.platformInset(reserved(), ourStrip)" in wm_client
       and "boolean hasPlatformCaption()" in wm_client,
       "WmClient.Task.platformCaption")
 
@@ -371,8 +371,9 @@ check("caption: one inset only — the strip is made ONLY where the platform dra
 # own guess back as fact and makes a wrong height permanent.
 check("caption: our own strip can never be read back as the platform's caption",
       "if (weStripped && now > 0) {" in rule
-      and "ourStrips.contains(t.taskId)," in caption_service
-      and "private final Set<Integer> ourStrips = new HashSet<>();" in caption_service,
+      and "t.ourStrip," in caption_service
+      and "return ours ? 0 : reserved;" in rule
+      and "strips.add(taskId);" in wm_client,
       "CaptionRule weStripped")
 
 # The geometry that produced "old on top, new underneath": our bar lives in the APP's

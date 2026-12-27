@@ -289,7 +289,7 @@ public class DexNotifications extends NotificationListenerService {
             trace(item, "nothing is listening — no desktop is up");
             return;
         }
-        DexLog.step("notifications", "pop-up: " + item.pkg + " — " + item.title);
+        DexLog.step("notifications", "pop-up: " + item.pkg);
         for (Listener l : listeners) l.onHeadsUp(item);
     }
 

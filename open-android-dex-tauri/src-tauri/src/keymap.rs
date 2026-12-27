@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -90,7 +90,8 @@ pub fn clamp_norm(v: f32) -> f32 {
 
 pub fn sanitize_profiles(profiles: &mut [GameProfile]) {
     for p in profiles.iter_mut() {
-        for (idx, n) in p.nodes.iter_mut().enumerate() {
+        let mut used = [false; 10];
+        for n in p.nodes.iter_mut() {
             n.x = clamp_norm(n.x);
             n.y = clamp_norm(n.y);
             n.radius = n.radius.clamp(0.03, 0.25);
@@ -100,7 +101,11 @@ pub fn sanitize_profiles(profiles: &mut [GameProfile]) {
             if let Some(ey) = n.end_y {
                 n.end_y = Some(clamp_norm(ey));
             }
-            n.slot = (n.slot.min(9)).max(if n.kind == "joystick" { 0 } else { (idx % 10) as u8 });
+            // The finger it was given, unless another control has it already.
+            let own = n.slot as usize;
+            let slot = if own < 10 && !used[own] { own } else { used.iter().position(|u| !u).unwrap_or(9) };
+            used[slot] = true;
+            n.slot = slot as u8;
         }
     }
 }
@@ -164,7 +169,7 @@ pub fn default_profiles() -> Vec<GameProfile> {
     ]
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn keymap_list_profiles(app: AppHandle) -> Result<Vec<GameProfile>, String> {
     let path = profiles_path(&app)?;
     if !path.exists() {
@@ -180,7 +185,7 @@ pub fn keymap_list_profiles(app: AppHandle) -> Result<Vec<GameProfile>, String> 
     Ok(parsed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn keymap_save_profiles(app: AppHandle, mut profiles: Vec<GameProfile>) -> Result<(), String> {
     sanitize_profiles(&mut profiles);
     let path = profiles_path(&app)?;
@@ -192,7 +197,7 @@ pub fn keymap_save_profiles(app: AppHandle, mut profiles: Vec<GameProfile>) -> R
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn keymap_display_info() -> Option<GameDisplayInfo> {
     with_wm(|wm| {
         let display_id = wm.desktop_display()?;
@@ -207,19 +212,50 @@ pub fn keymap_display_info() -> Option<GameDisplayInfo> {
     })
 }
 
+/// Send one input to the phone, after every one before it.
+///
+/// These commands run on the window's own thread, in the order the keys were pressed, and
+/// each used to wait there for the phone: with the daemon gone that froze the whole app for
+/// as long as the connection took to fail. Off that thread they still need their order, so
+/// one worker sends them all. False when there is no worker to take it.
+fn send_input(job: impl FnOnce(&WmClient) + Send + 'static) -> bool {
+    type Job = Box<dyn FnOnce(&WmClient) + Send>;
+    static QUEUE: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
+    QUEUE
+        .get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<Job>();
+            std::thread::spawn(move || {
+                for job in rx {
+                    with_wm(|wm| job(wm));
+                }
+            });
+            Mutex::new(tx)
+        })
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .send(Box::new(job))
+        .is_ok()
+}
+
 #[tauri::command]
 pub fn keymap_touch(display_id: i32, slot: u8, action: String, x: f32, y: f32) -> bool {
-    with_wm(|wm| wm.game_touch(display_id, slot, &action, x, y))
+    send_input(move |wm| {
+        wm.game_touch(display_id, slot, &action, x, y);
+    })
 }
 
 #[tauri::command]
 pub fn keymap_release_all(display_id: i32) -> bool {
-    with_wm(|wm| wm.game_release_all(display_id))
+    send_input(move |wm| {
+        wm.game_release_all(display_id);
+    })
 }
 
 #[tauri::command]
 pub fn keymap_key(display_id: i32, keycode: i32, down: bool) -> bool {
-    with_wm(|wm| wm.game_key(display_id, keycode, down))
+    send_input(move |wm| {
+        wm.game_key(display_id, keycode, down);
+    })
 }
 
 #[cfg(test)]
@@ -241,6 +277,21 @@ mod tests {
                 assert!(n.slot < 10);
             }
         }
+    }
+
+    #[test]
+    fn every_control_keeps_a_finger_of_its_own() {
+        let mut profiles = default_profiles();
+        let before: Vec<u8> = profiles[0].nodes.iter().map(|n| n.slot).collect();
+        // Deleting one moves the rest up the list, and must not renumber them.
+        profiles[0].nodes.remove(1);
+        profiles[0].nodes[2].slot = 0;
+        sanitize_profiles(&mut profiles);
+        let mut after: Vec<u8> = profiles[0].nodes.iter().map(|n| n.slot).collect();
+        assert_eq!(after[1], before[2]);
+        after.sort();
+        after.dedup();
+        assert_eq!(after.len(), profiles[0].nodes.len());
     }
 
     #[test]
