@@ -337,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_is_the_desktops() {
+    fn the_menu_is_the_phones_outputs_and_no_audio_switch() {
         let items = menu(Mode::Computer, 34, Some(&phone()));
         let labels: Vec<String> = items
             .iter()
@@ -346,8 +346,9 @@ mod tests {
                 Item::Separator => "—".into(),
             })
             .collect();
-        assert_eq!(labels, ["Computer only", "Computer and phone", "—", "Phone speaker", "Galaxy Buds2"]);
-        assert_eq!(checked(&items), ["Computer only"]);
+        assert_eq!(labels, ["Phone speaker", "Galaxy Buds2"]);
+        // The sound is on the computer: none of the phone's outputs has it.
+        assert!(checked(&items).is_empty());
     }
 
     #[test]
@@ -364,16 +365,9 @@ mod tests {
     }
 
     #[test]
-    fn an_older_phone_says_what_it_cannot_do() {
-        let items = menu(Mode::Both, 31, Some(&phone()));
-        // Android 12 cannot play it in both places: it comes here alone, and says so.
-        assert_eq!(checked(&items), ["Computer only"]);
-        assert!(items.contains(&Item::Choice {
-            label: "Computer and phone (needs Android 13)".into(),
-            checked: false,
-            enabled: false,
-            choice: Choice::Both,
-        }));
+    fn an_older_phone_is_checked_where_it_really_plays() {
+        // Android 12 cannot play it in both places: it comes here alone.
+        assert!(checked(&menu(Mode::Both, 31, Some(&phone()))).is_empty());
         // Android 10 sends no sound here at all: it plays on the phone.
         assert_eq!(checked(&menu(Mode::Computer, 29, Some(&phone()))), ["Phone speaker"]);
     }
@@ -384,15 +378,15 @@ mod tests {
         let mut p = phone();
         p.can_pin = false;
         let items = menu(Mode::Phone, 31, Some(&p));
-        assert_eq!(items.len(), 4);
+        assert_eq!(items.len(), 1);
         assert_eq!(checked(&items), ["Phone only"]);
         assert_eq!(
-            items[3],
+            items[0],
             Item::Choice { label: "Phone only".into(), checked: true, enabled: true, choice: Choice::Phone(None) }
         );
         // …and so is one that has said nothing yet.
         assert_eq!(checked(&menu(Mode::Phone, 0, None)), ["Phone only"]);
-        assert_eq!(checked(&menu(Mode::Computer, 0, None)), ["Computer only"]);
+        assert!(checked(&menu(Mode::Computer, 0, None)).is_empty());
     }
 
     #[test]
