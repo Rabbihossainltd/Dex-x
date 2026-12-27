@@ -163,13 +163,13 @@ public final class CaptionService extends AccessibilityService {
             if (!pkg.equals(t.pkg)) continue;
             final int display = t.displayId;
             final int id = t.taskId;
-            final boolean hidden = s.minimised.containsKey(id);
-            if (hidden) s.minimised.remove(id);
-            s.wm.post(() -> {
-                if (hidden) s.wm.show(display, id);
-                else s.wm.front(display, id);
-            });
-            if (hidden) s.publishMinimised();
+            final Min away = s.minimised.remove(id);
+            if (away == null) {
+                s.wm.post(() -> s.wm.front(display, id));
+            } else {
+                s.unhide(display, id, away);
+                s.publishMinimised();
+            }
             return true;
         }
         // Not in `tasks`: it is not visible, and every hidden window left the
@@ -183,11 +183,38 @@ public final class CaptionService extends AccessibilityService {
             final int id = e.getKey();
             final int display = m.display;
             s.minimised.remove(id);
-            s.wm.post(() -> s.wm.show(display, id));
+            s.unhide(display, id, m);
             s.publishMinimised();
             return true;
         }
+        return raiseUnseen(pkg);
+    }
+
+    /**
+     * Bring back a window of {@code pkg} that is open, off screen, and not in
+     * {@code minimised} — which is every minimised window once this service has restarted,
+     * as it does on each reconnect. Starting the app does not clear the hidden flag, so the
+     * tile was on the taskbar and a click on it did nothing.
+     */
+    static boolean raiseUnseen(String pkg) {
+        CaptionService s = live;
+        if (s == null || s.wm == null || pkg == null) return false;
+        for (Map.Entry<Integer, String> e : s.openTasks.entrySet()) {
+            final int id = e.getKey();
+            if (!pkg.equals(e.getValue()) || s.tasks.containsKey(id)) continue;
+            final int display = s.desktopDisplayId;
+            s.wm.post(() -> s.wm.show(display, id));
+            return true;
+        }
         return false;
+    }
+
+    /** Un-hide a window we minimised, at the rect it had before the collapse shrank it. */
+    private void unhide(int display, int id, Min m) {
+        wm.post(() -> {
+            if (m == null) wm.show(display, id);
+            else wm.show(display, id, m.rect, m.stripPx);
+        });
     }
 
     /**
@@ -285,8 +312,7 @@ public final class CaptionService extends AccessibilityService {
     static void restoreTask(int taskId) {
         CaptionService s = live;
         if (s == null || s.wm == null) return;
-        final int display = s.desktopDisplayId;
-        s.wm.post(() -> s.wm.show(display, taskId));
+        s.unhide(s.desktopDisplayId, taskId, s.minimised.get(taskId));
     }
 
     /** Is this task on the maximised rect now? */
@@ -526,13 +552,6 @@ public final class CaptionService extends AccessibilityService {
      * built to whichever is real, and this one wins when it is non-zero.
      */
     private final Map<Integer, Integer> platformCaptions = new HashMap<>();
-    /**
-     * The strip WE asked for, per task — the answer to "is that inset mine or the
-     * platform's?". An app-bounds override replaces the number WMS reports, so without
-     * this an inset we made reads back as a measurement and a wrong height lasts for the
-     * rest of the session. See CaptionRule.
-     */
-    private final Set<Integer> ourStrips = new HashSet<>();
     /** The height each task's bar is drawn at this pass, px — see CaptionRule.Plan. */
     private final Map<Integer, Integer> barHeights = new HashMap<>();
     /**
@@ -587,7 +606,7 @@ public final class CaptionService extends AccessibilityService {
             b.append("  task ").append(id)
                     .append(": platform caption ").append(e.getValue()).append("px")
                     .append(", our bar ").append(ours).append("px")
-                    .append(s.ourStrips.contains(id) ? " (strip ours)" : " (platform's space)")
+                    .append(s.oursOn(id) ? " (strip ours)" : " (platform's space)")
                     .append(CaptionFallback.hasBar(id) ? " (fallback)" : " (accessibility)")
                     .append(e.getValue() == ours ? "" : "  <-- MISMATCH")
                     .append('\n');
@@ -596,6 +615,11 @@ public final class CaptionService extends AccessibilityService {
             b.append("  (no task carries a platform caption — the strip is ours to make)\n");
         }
         return b.toString();
+    }
+
+    private boolean oursOn(int taskId) {
+        WmClient.Task t = tasks.get(taskId);
+        return t != null && t.ourStrip;
     }
 
     private int captionHeight(int taskId) {
@@ -982,7 +1006,7 @@ public final class CaptionService extends AccessibilityService {
                         trace("desktop display = " + display);
                         desktopDisplayId = display;
                         // A strip left by an EARLIER BUILD is in this display's app bounds
-                        // and cannot be attributed: `ourStrips` starts empty in every new
+                        // and cannot be attributed: `WmClient.strips` starts empty in every new
                         // process, so an 80 px override from 0.7.17 would read as a
                         // measurement of the platform's caption and hold that height for
                         // good. Release them all once, here — the state after this is
@@ -1143,8 +1167,7 @@ public final class CaptionService extends AccessibilityService {
      * Runs on the reconcile poll, so a window moved to the phone is put right
      * within a couple of seconds of it landing there.
      */
-    private void releaseFreeformOnPhone() {
-        if (wm == null || desktopPkgs.isEmpty()) return;
+    private void releaseFreeformOnPhone(Set<String> pkgs) {
         List<WmClient.Task> phone;
         try {
             phone = wm.list(Display.DEFAULT_DISPLAY);
@@ -1162,7 +1185,7 @@ public final class CaptionService extends AccessibilityService {
             return;
         }
         for (WmClient.Task t : phone) {
-            if (!t.isFreeform() || t.pkg == null || !desktopPkgs.contains(t.pkg)) continue;
+            if (!t.isFreeform() || t.pkg == null || !pkgs.contains(t.pkg)) continue;
             // Already the whole screen: nothing to do, and resizing again would
             // only cost a relayout.
             if (t.right - t.left >= dm.widthPixels - 1 && t.bottom - t.top >= dm.heightPixels - 1
@@ -1291,7 +1314,6 @@ public final class CaptionService extends AccessibilityService {
             n++;
         }
         platformCaptions.clear();
-        ourStrips.clear();
         barHeights.clear();
         if (n > 0) trace("released " + n + " strip(s) left in this display's tasks");
     }
@@ -1342,10 +1364,14 @@ public final class CaptionService extends AccessibilityService {
                 continue;
             }
             homesUnfloated.put(t.taskId, now);
-            boolean done = wm.unfloat(display, t.taskId, size.x, size.y);
-            DexLog.step("desktop", "the desktop's home was in a freeform window (task "
-                    + t.taskId + ", mode " + t.windowingMode + ") — attempt " + tries
-                    + (done ? ", made it the display again" : ", could not"));
+            // Off the main thread, where Android refuses a socket: asked from here this
+            // never once reached the daemon, and dropped the shared connection each time.
+            wm.post(() -> {
+                boolean done = wm.unfloat(display, t.taskId, size.x, size.y);
+                DexLog.step("desktop", "the desktop's home was in a freeform window (task "
+                        + t.taskId + ", mode " + t.windowingMode + ") — attempt " + tries
+                        + (done ? ", made it the display again" : ", could not"));
+            });
         }
     }
 
@@ -1363,15 +1389,16 @@ public final class CaptionService extends AccessibilityService {
             // gets a fresh id and its own ask.
             if (homesSwept.size() > 8) homesSwept.clear();
             if (!homesSwept.add(t.taskId)) return;
-            boolean gone = wm != null && wm.close(t.taskId);
-            if (!gone) {
+            if (wm == null) return;
+            wm.post(() -> {
+                boolean gone = wm.close(t.taskId);
                 // Not swept after all: a refused close has to be asked again, or one
                 // failed answer leaves the phone's home sitting on the display for the
                 // rest of the session — the same screen this sweep exists to remove.
-                homesSwept.remove(t.taskId);
-            }
-            DexLog.step("desktop", "the platform's home was on the desktop display (task "
-                    + t.taskId + ") — " + (gone ? "closed it" : "will ask again"));
+                if (!gone) main.post(() -> homesSwept.remove(t.taskId));
+                DexLog.step("desktop", "the platform's home was on the desktop display (task "
+                        + t.taskId + ") — " + (gone ? "closed it" : "will ask again"));
+            });
             return;
         }
     }
@@ -1392,6 +1419,8 @@ public final class CaptionService extends AccessibilityService {
         return homePkg;
     }
 
+    /** When the desktop's missing home was last asked for. */
+    private long homeAskedAt;
     private String homePkg;
     private long homePkgAt;
     /** Task ids the platform-home sweep has already acted on (see sweepForeignHome). */
@@ -1423,10 +1452,18 @@ public final class CaptionService extends AccessibilityService {
         // that force-stops us leaves the display with nothing but the platform's home.
         // Either way the desktop must not be left showing someone else's screen: the
         // launcher is the desktop.
-        if (live != null && !live.isEmpty() && !desktopHomeAlive(live)) {
-            boolean back = wm != null && wm.home(display);
-            DexLog.step("desktop", "the desktop's home was missing — "
-                    + (back ? "started it again" : "could not start it again"));
+        //
+        // Asked every three seconds at most: a start takes a while to show in the list, and
+        // this pass can run every 60 ms.
+        final long at = SystemClock.uptimeMillis();
+        if (wm != null && live != null && !live.isEmpty() && !desktopHomeAlive(live)
+                && (homeAskedAt == 0 || at - homeAskedAt > 3_000)) {
+            homeAskedAt = at;
+            wm.post(() -> {
+                boolean back = wm.home(display);
+                DexLog.step("desktop", "the desktop's home was missing — "
+                        + (back ? "started it again" : "could not start it again"));
+            });
         }
         moved = false;
         tasks.clear();
@@ -1487,7 +1524,6 @@ public final class CaptionService extends AccessibilityService {
             barHeights.keySet().retainAll(alive);
             seenCaptions.keySet().retainAll(alive);
             quietPasses.keySet().retainAll(alive);
-            ourStrips.retainAll(alive);
         }
         for (WmClient.Task t : stack) {
             if (t.pkg != null) desktopPkgs.add(t.pkg);
@@ -1501,9 +1537,10 @@ public final class CaptionService extends AccessibilityService {
         // Every ~2 s: an app that was launched here and is now open on the PHONE
         // has to be given the phone's screen back. Cheap (one LIST on another
         // display, ~2.5 ms) and done on this poll rather than its own thread.
-        if (++phoneSweep >= 8) {
+        if (++phoneSweep >= 8 && wm != null && !desktopPkgs.isEmpty()) {
             phoneSweep = 0;
-            releaseFreeformOnPhone();
+            final Set<String> pkgs = new HashSet<>(desktopPkgs);
+            wm.post(() -> releaseFreeformOnPhone(pkgs));
         }
 
         // A minimised task stops being minimised when it comes back, and stops existing
@@ -1544,9 +1581,17 @@ public final class CaptionService extends AccessibilityService {
                         askGone(e.getKey());
                     }
                 } else if (!t.visible) {
+                    if (!m.hidden) {
+                        // Landed: give it its own rect back while nobody can see it, so
+                        // that whatever brings it back finds a window and not a sliver.
+                        final int id = e.getKey();
+                        final int[] was = m.rect;
+                        wm.post(() -> wm.bounds(display, id, was[0], was[1], was[2], was[3]));
+                    }
                     m.hidden = true;                   // the hide landed; now it can be undone
                     m.goneSince = 0;
-                } else if (m.hidden || now - m.since > HIDE_GRACE_MS) {
+                } else if (CaptionRule.cameBack(true, m.hidden, now - m.since)) {
+                    if (!m.hidden) unhide(display, e.getKey(), m);   // the hide never took
                     it.remove();                       // restored — or the hide never took
                     changed = true;
                 }
@@ -1590,7 +1635,10 @@ public final class CaptionService extends AccessibilityService {
             else seenCaptions.remove(t.taskId);
             // Count the passes with nothing to see: a height measured once must not
             // outlive the caption it came from (see CaptionRule.FORGET_AFTER).
-            final int quiet = platformPx == 0 && t.appTop == t.top
+            // What is reserved at this task's top, or its own top when nothing is or when
+            // the app bounds are a leftover of another rect: see WmClient.Task#reserved.
+            final int appTop = t.top + t.reserved();
+            final int quiet = platformPx == 0 && appTop == t.top
                     ? Math.min(CaptionRule.FORGET_AFTER + 1, quietPasses.merge(t.taskId, 1, Integer::sum))
                     : quietPasses.merge(t.taskId, 0, (a, b) -> 0);
             quietPasses.put(t.taskId, quiet);
@@ -1631,11 +1679,11 @@ public final class CaptionService extends AccessibilityService {
             // phone: one inset, either the platform's or ours, never both. `weStripped`
             // is what keeps our own override from being read back as a measurement of
             // the platform's caption — see that class for why that trap matters.
-            final CaptionRule.Plan plan = CaptionRule.decide(t.top, t.appTop,
+            final CaptionRule.Plan plan = CaptionRule.decide(t.top, appTop,
                     platformCaptions.get(t.taskId),
-                    ourStrips.contains(t.taskId),
+                    t.ourStrip,
                     px(CAPTION_DP),
-                    animating.contains(t.taskId),
+                    animating.contains(t.taskId) || minimised.containsKey(t.taskId),
                     platformPx,
                     quiet);
             if (plan.remember) {
@@ -1648,7 +1696,6 @@ public final class CaptionService extends AccessibilityService {
             }
             barHeights.put(t.taskId, plan.barPx);
             if (plan.unstrip) {
-                ourStrips.remove(t.taskId);
                 final int taskId = t.taskId;
                 wm.post(() -> wm.unstrip(display, taskId));
             }
@@ -1661,7 +1708,6 @@ public final class CaptionService extends AccessibilityService {
             // changed again makes the bar flicker and the content jump. The leave-action
             // follows the collapse, so nothing needs the strip after it.
             if (plan.strip) {
-                ourStrips.add(t.taskId);
                 final int taskId = t.taskId;
                 final int stripPx = plan.barPx;
                 wm.post(() -> wm.strip(display, taskId, stripPx));
@@ -1859,6 +1905,7 @@ public final class CaptionService extends AccessibilityService {
         if (!WindowMemory.enabled(this)) return;
         long now = SystemClock.uptimeMillis();
         for (WmClient.Task t : stack) {
+            if (minimised.containsKey(t.taskId)) continue;   // collapsing, not placed there
             int[] rect = {t.left, t.top, t.right, t.bottom};
             int[] previous = geometrySeen.get(t.taskId);
             if (previous == null || !java.util.Arrays.equals(previous, rect)) {
@@ -2798,8 +2845,6 @@ public final class CaptionService extends AccessibilityService {
         return new View.OnTouchListener() {
             private int grabDx, grabDy;
             private boolean dragging;
-            private int wantX, wantY;
-            private boolean pending;
             /** Uptime of the last tap that was a tap, not a drag. 0 = no tap pending. */
             private long lastTap;
             private int lastTapX, lastTapY;
@@ -2880,22 +2925,11 @@ public final class CaptionService extends AccessibilityService {
             }
 
             private void send(int x, int y) {
-                wantX = x;
-                wantY = y;
-                if (pending) return;       // a pump is already in flight; it will see the
-                pending = true;            // newest position when it drains
-                wm.post(this::pump);
-            }
-
-            private void pump() {
-                int x, y;
-                synchronized (this) {
-                    x = wantX;
-                    y = wantY;
-                    pending = false;
-                }
-                // The fast channel, not the poll's: a title-bar drag must not
-                // queue behind a LIST the reconcile asked for a moment earlier.
+                // The fast channel, not the poll's: a title-bar drag must not queue behind
+                // a LIST the reconcile asked for a moment earlier. Handed over here and not
+                // through a post of our own, because it queues the newest frame itself — and
+                // a second hop put the last MOVE of a drag AFTER the snap it ended in, which
+                // pulled the snapped window back off its zone.
                 wm.moveFrame(task.displayId, task.taskId, x, y);
                 task.left = x;
                 task.top = y;
@@ -3404,11 +3438,13 @@ public final class CaptionService extends AccessibilityService {
     private void onMinimise(WmClient.Task task) {
         final int display = task.displayId;
         final int id = task.taskId;
-        minimised.put(id, new Min(task.pkg, task.activity, display, SystemClock.uptimeMillis()));
+        // The polled record, not the one this button closed over when the bar was built.
+        final WmClient.Task now = tasks.containsKey(id) ? tasks.get(id) : task;
+        minimised.put(id, new Min(now));
         publishMinimised();
         // Down onto the taskbar, then away — see animateOut for why the rect is the only
         // thing this side can animate.
-        animateOut(task, minimisedRect(task), () -> wm.post(() -> wm.hide(display, id)));
+        animateOut(now, minimisedRect(now), () -> wm.post(() -> wm.putAway(display, id)));
     }
 
     /** How long a task must be missing from the polled list before the daemon is asked. */
@@ -3468,21 +3504,19 @@ public final class CaptionService extends AccessibilityService {
         /** Not part of a batch — restore before anything that is. */
         static final int LOOSE = -1;
 
-        Min(String pkg, String activity, int display, long since) {
-            this.pkg = pkg;
-            this.activity = activity;
-            this.display = display;
-            this.since = since;
+        /** Its rect and strip when it was put away: animateOut shrinks the task itself. */
+        final int[] rect;
+        final int stripPx;
+
+        Min(WmClient.Task t) {
+            this.pkg = t.pkg;
+            this.activity = t.activity;
+            this.display = t.displayId;
+            this.since = SystemClock.uptimeMillis();
+            this.rect = new int[]{t.left, t.top, t.right, t.bottom};
+            this.stripPx = t.reserved();
         }
     }
-
-    /**
-     * How long a hide gets to land before we stop pinning its package.
-     *
-     * Only reached when the hide genuinely failed (daemon gone, task already dying); a
-     * transition that runs normally is observed committed well inside it.
-     */
-    private static final long HIDE_GRACE_MS = 2_000L;
 
     /**
      * taskId -> the window we minimised.
@@ -3536,7 +3570,7 @@ public final class CaptionService extends AccessibilityService {
             java.util.Collections.sort(back, (a, b) -> b.getValue().depth - a.getValue().depth);
             for (Map.Entry<Integer, Min> e : back) {
                 final int id = e.getKey();
-                wm.post(() -> wm.show(display, id));
+                unhide(display, id, e.getValue());
             }
             // Left in `minimised` on purpose: the reconcile drops each entry
             // once the un-hide has actually landed, which is also what keeps
@@ -3550,11 +3584,11 @@ public final class CaptionService extends AccessibilityService {
         for (int i = 0; i < ordered.size(); i++) {
             WmClient.Task t = ordered.get(i);
             if (!tasks.containsKey(t.taskId)) continue;
-            Min m = new Min(t.pkg, t.activity, t.displayId, SystemClock.uptimeMillis());
+            Min m = new Min(t);
             m.depth = i;
             minimised.put(t.taskId, m);
             final int id = t.taskId;
-            wm.post(() -> wm.hide(display, id));
+            wm.post(() -> wm.putAway(display, id));
         }
         // Once, after the whole batch: the launcher rebuilds its taskbar on
         // every one of these, and N windows should not cost N rebuilds.
@@ -3598,7 +3632,7 @@ public final class CaptionService extends AccessibilityService {
                         // The task's OWN display, not "the desktop's": a
                         // minimise can outlive a display id changing under it.
                         final int display = best.display;
-                        wm.post(() -> wm.show(display, taskId));
+                        unhide(display, taskId, best);
                     }
                     // The reconcile drops it from `minimised` once it is visible again.
                 }
@@ -3692,6 +3726,7 @@ public final class CaptionService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
+        lp.setTitle(CaptionFallback.BAR_TITLE);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.x = task.left;
         lp.y = task.top;
@@ -3807,6 +3842,7 @@ public final class CaptionService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
+        lp.setTitle(CaptionFallback.BAR_TITLE);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.x = task.left;
         lp.y = task.top;

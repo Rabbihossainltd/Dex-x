@@ -390,7 +390,7 @@ public final class WmDaemon {
                     modeSet = false;
                 }
                 Wm.setBounds(wct, t.token, full);
-                Wm.setAppBounds(wct, t.token, full);
+                Wm.overrideAppBounds(wct, t, full);
                 Wm.removeCaptionInset(wct, t.token);
                 Wm.transition(wct);
                 out.println(modeSet ? "OK" : "OK bounds-only");
@@ -638,7 +638,7 @@ public final class WmDaemon {
                 Rect app = new Rect(t.bounds);
                 app.top += px;
                 Object wct = Wm.newTransaction();
-                Wm.setAppBounds(wct, t.token, app);
+                Wm.overrideAppBounds(wct, t, app);
                 // Publishing a captionBar inset source is what makes One UI's
                 // DesktopModeWindowDecoration draw ITS caption into the strip — inside the
                 // task's Decor container at z=30000, which is above the app window and
@@ -659,7 +659,7 @@ public final class WmDaemon {
                 Object wct = Wm.newTransaction();
                 // The app-bounds override outlives the inset source, so clear it
                 // explicitly — owner-binder death alone does not restore it.
-                Wm.setAppBounds(wct, t.token, new Rect(t.bounds));
+                Wm.overrideAppBounds(wct, t, new Rect(t.bounds));
                 Wm.removeCaptionInset(wct, t.token);
                 Wm.applyTransaction(wct);
                 out.println("OK");
@@ -672,6 +672,7 @@ public final class WmDaemon {
                 want.offsetTo(i(a, 3), i(a, 4));
                 Object wct = Wm.newTransaction();
                 Wm.setBounds(wct, t.token, want);
+                Wm.carryAppBounds(wct, t, want);
                 Wm.applyTransaction(wct);
                 out.println("OK " + want.left + " " + want.top + " " + want.right + " " + want.bottom);
                 return;
@@ -723,7 +724,7 @@ public final class WmDaemon {
                     modeSet = false;
                 }
                 Wm.setBounds(nwct, nt.token, nativeFull);
-                Wm.setAppBounds(nwct, nt.token, nativeFull);
+                Wm.overrideAppBounds(nwct, nt, nativeFull);
                 Wm.removeCaptionInset(nwct, nt.token);
                 Wm.transition(nwct);
                 out.println(modeSet ? "OK" : "OK bounds-only");
@@ -753,7 +754,7 @@ public final class WmDaemon {
                 if (px > 0) app.top += px;
                 Object wct = Wm.newTransaction();
                 Wm.setBounds(wct, t.token, want);
-                Wm.setAppBounds(wct, t.token, app);
+                Wm.overrideAppBounds(wct, t, app);
                 Wm.transition(wct);
                 out.println("OK");
                 return;
@@ -786,7 +787,7 @@ public final class WmDaemon {
                 if (strip > 0) app.top += strip;
                 Object wct = Wm.newTransaction();
                 Wm.setBounds(wct, t.token, want);
-                Wm.setAppBounds(wct, t.token, app);
+                Wm.overrideAppBounds(wct, t, app);
                 Wm.applyTransaction(wct);
                 out.println("OK");
                 return;
@@ -796,6 +797,9 @@ public final class WmDaemon {
                 int d = i(a, 1);
                 Wm.TaskRec t = Wm.taskById(d, i(a, 2));
                 Object wct = Wm.newTransaction();
+                // A window being raised is a window being asked for: one still hidden by a
+                // minimise nobody remembers (the launcher restarted since) comes back too.
+                Wm.setHidden(wct, t.token, false);
                 Wm.reorder(wct, t.token, true);
                 Wm.transition(wct);   // a raise should animate
                 // Without a transition the raise may not have happened (Wm.transition).
@@ -832,8 +836,21 @@ public final class WmDaemon {
             }
 
             case "SHOW": {
+                // "SHOW <displayId> <taskId> [<l> <t> <r> <b> <stripPx>]" — un-hide and
+                // raise. With a rect, the window is given it in the same transaction: the
+                // minimise animation shrank the task itself, so without its old rect it
+                // comes back the size of a taskbar tile.
                 Wm.TaskRec t = Wm.taskById(i(a, 1), i(a, 2));
                 Object wct = Wm.newTransaction();
+                if (a.length > 6) {
+                    Rect want = new Rect(i(a, 3), i(a, 4), i(a, 5), i(a, 6));
+                    if (!want.isEmpty()) {
+                        Rect app = new Rect(want);
+                        app.top += Math.max(0, i(a, 7));
+                        Wm.setBounds(wct, t.token, want);
+                        Wm.overrideAppBounds(wct, t, app);
+                    }
+                }
                 Wm.setHidden(wct, t.token, false);
                 Wm.reorder(wct, t.token, true);    // restore to the front, like a real WM
                 Wm.transition(wct);
@@ -861,6 +878,7 @@ public final class WmDaemon {
 
             case "CLOSE":
                 Wm.removeTask(i(a, 1));
+                Wm.forgetAppBounds(i(a, 1));
                 out.println("OK");
                 return;
 

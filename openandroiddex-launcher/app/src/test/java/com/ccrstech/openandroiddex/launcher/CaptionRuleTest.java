@@ -225,6 +225,45 @@ public final class CaptionRuleTest {
                 CaptionRule.captionShape(48, 40, true) == CaptionRule.CAPTION_INSET
                         && CaptionRule.captionPx(48, 40) == 48, "");
 
+        // ── a phone that draws no caption: our own strip must settle, and stay ──
+        //
+        // The two renderers, pass by pass, on one window. Our strip read back as the
+        // platform's caption made the service release it and hand the window over, then
+        // measure nothing and take it back: the bar changed hands for as long as it was open.
+        int inset = 0, strips = 0, releases = 0, handovers = 0, owner = -1;
+        boolean ours = false;
+        Integer known = null;
+        for (int pass = 0; pass < 100; pass++) {
+            int got = CaptionRule.reserved(inset, true);
+            int px = CaptionRule.captionPx(CaptionRule.platformInset(got, ours), 0);
+            int now = CaptionRule.owner(px, true, false, false);
+            if (owner != -1 && now != owner) handovers++;
+            owner = now;
+            CaptionRule.Plan plan = CaptionRule.decide(300, 300 + got, known, ours, 80, false, px, 0);
+            if (plan.remember) known = plan.platformPx;
+            if (plan.unstrip) { inset = 0; ours = false; releases++; }
+            if (plan.strip) { inset = plan.barPx; ours = true; strips++; }
+        }
+        expect("no platform caption: one strip, never released, one renderer throughout",
+                strips == 1 && releases == 0 && handovers == 0
+                        && owner == CaptionRule.ACCESSIBILITY,
+                "strips=" + strips + " releases=" + releases + " handovers=" + handovers);
+
+        expect("an override left behind by a move is not a caption",
+                CaptionRule.reserved(140, false) == 0 && CaptionRule.reserved(-60, false) == 0
+                        && CaptionRule.reserved(80, true) == 80, "");
+        expect("the platform's own inset still is one",
+                CaptionRule.platformInset(CaptionRule.reserved(48, true), false) == 48, "");
+
+        // ── a minimise is not undone by the poll that beats it ───────────────
+        expect("minimised: still visible before the hide lands is not a restore",
+                !CaptionRule.cameBack(true, false, 250), "");
+        expect("minimised: hidden is not a restore", !CaptionRule.cameBack(false, true, 9_000), "");
+        expect("minimised: visible again after it landed is",
+                CaptionRule.cameBack(true, true, 300), "");
+        expect("minimised: a hide that never lands is given up on",
+                CaptionRule.cameBack(true, false, CaptionRule.HIDE_GRACE_MS + 1), "");
+
         System.out.println();
         System.out.println(fails == 0 ? "ALL RULE CASES PASS" : fails + " CASE(S) FAILED");
         System.exit(fails == 0 ? 0 : 1);

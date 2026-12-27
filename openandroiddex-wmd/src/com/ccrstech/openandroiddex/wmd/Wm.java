@@ -115,6 +115,11 @@ final class Wm {
      * without running that — the whole z-order design depends on which end is the top.
      */
     static List<TaskRec> tasksOnDisplay(int displayId) {
+        if (!hasRootTaskInfos()) {
+            List<TaskRec> here = new ArrayList<>();
+            for (TaskRec t : stackTasks()) if (t.displayId == displayId) here.add(t);
+            return here;
+        }
         Object raw = Refl.callSig(atm(), "getAllRootTaskInfosOnDisplay",
                 new Class<?>[]{int.class}, displayId);
         List<?> infos = (List<?>) raw;
@@ -130,10 +135,57 @@ final class Wm {
      * previous sessions leave behind.
      */
     static List<TaskRec> allTasks() {
+        if (!hasRootTaskInfos()) return stackTasks();
         List<?> infos = (List<?>) Refl.callSig(atm(), "getAllRootTaskInfos", new Class<?>[]{});
         List<TaskRec> out = new ArrayList<>();
         for (Object info : infos) out.add(read(info));
         return out;
+    }
+
+    /** Android 12 renamed stacks to root tasks; Android 11 answers only by the old name. */
+    private static boolean hasRootTaskInfos() {
+        return Refl.hasMethod(atm().getClass(), "getAllRootTaskInfos");
+    }
+
+    /**
+     * {@link #allTasks} on Android 11, from {@code getAllStackInfos}: topmost first within
+     * each display, as AOSP's RootWindowContainer builds it. Without this, LIST and DESKTOP
+     * failed on every Android 11 phone and no window there had a title bar at all.
+     *
+     * <p>Android 10 has the same call but no {@code stackToken}, so it still answers ERR:
+     * there is no WindowContainerTransaction on it to do anything with.
+     */
+    private static List<TaskRec> stackTasks() {
+        List<?> infos = (List<?>) Refl.callSig(atm(), "getAllStackInfos", new Class<?>[]{});
+        List<TaskRec> out = new ArrayList<>();
+        for (Object info : infos) {
+            TaskRec t = new TaskRec();
+            t.info = info;
+            t.token = Refl.field(info, "stackToken");
+            t.displayId = (Integer) Refl.field(info, "displayId");
+            t.visible = Boolean.TRUE.equals(Refl.field(info, "visible"));
+            t.taskId = (Integer) Refl.field(info, "stackId");
+            int[] ids = (int[]) Refl.field(info, "taskIds");
+            if (ids != null && ids.length > 0) t.taskId = ids[ids.length - 1];
+            readWindowConfig(t, Refl.field(info, "configuration"));
+            ComponentName top = (ComponentName) Refl.field(info, "topActivity");
+            if (top != null) {
+                t.pkg = top.getPackageName();
+                t.activity = top.getClassName();
+            }
+            out.add(t);
+        }
+        return out;
+    }
+
+    private static void readWindowConfig(TaskRec t, Object config) {
+        Object winConfig = Refl.field(config, "windowConfiguration");
+        t.windowingMode = (Integer) Refl.call(winConfig, "getWindowingMode");
+        t.activityType = (Integer) Refl.call(winConfig, "getActivityType");
+        Rect b = (Rect) Refl.call(winConfig, "getBounds");
+        if (b != null) t.bounds.set(b);
+        Rect ab = (Rect) Refl.call(winConfig, "getAppBounds");
+        if (ab != null) t.appBounds.set(ab);
     }
 
     /**
@@ -293,14 +345,7 @@ final class Wm {
         t.visible = Boolean.TRUE.equals(Refl.field(info, "isVisible"));
         t.token = Refl.field(info, "token");
 
-        Object config = Refl.field(info, "configuration");
-        Object winConfig = Refl.field(config, "windowConfiguration");
-        t.windowingMode = (Integer) Refl.call(winConfig, "getWindowingMode");
-        t.activityType = (Integer) Refl.call(winConfig, "getActivityType");
-        Rect b = (Rect) Refl.call(winConfig, "getBounds");
-        if (b != null) t.bounds.set(b);
-        Rect ab = (Rect) Refl.call(winConfig, "getAppBounds");
-        if (ab != null) t.appBounds.set(ab);
+        readWindowConfig(t, Refl.field(info, "configuration"));
 
         ComponentName top = (ComponentName) Refl.field(info, "topActivity");
         if (top == null) top = (ComponentName) Refl.field(info, "baseActivity");
@@ -341,6 +386,33 @@ final class Wm {
 
     /** WINDOWING_MODE_FULLSCREEN, from WindowConfiguration. */
     static final int MODE_FULLSCREEN = 1;
+
+    /**
+     * Tasks whose app bounds this process has overridden. The override is absolute and
+     * does not travel with the task, so a MOVE has to carry it along — a window dragged
+     * without it kept the old one, and its title bar was then measured as the distance
+     * the window had moved.
+     */
+    private static final java.util.Set<Integer> APP_BOUNDS_SET =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** {@link #setAppBounds}, remembered so that {@link #carryAppBounds} can follow a move. */
+    static void overrideAppBounds(Object wct, TaskRec t, Rect bounds) {
+        setAppBounds(wct, t.token, bounds);
+        APP_BOUNDS_SET.add(t.taskId);
+    }
+
+    /** Move an app-bounds override of ours by the same distance as its task. */
+    static void carryAppBounds(Object wct, TaskRec t, Rect want) {
+        if (!APP_BOUNDS_SET.contains(t.taskId) || t.appBounds.isEmpty()) return;
+        Rect app = new Rect(t.appBounds);
+        app.offset(want.left - t.bounds.left, want.top - t.bounds.top);
+        setAppBounds(wct, t.token, app);
+    }
+
+    static void forgetAppBounds(int taskId) {
+        APP_BOUNDS_SET.remove(taskId);
+    }
 
     static void setAppBounds(Object wct, Object token, Rect bounds) {
         Refl.callSig(wct, "setAppBounds", new Class<?>[]{tokenClass(), Rect.class}, token, bounds);
@@ -412,6 +484,9 @@ final class Wm {
     }
 
     static void removeCaptionInset(Object wct, Object token) {
+        // Android 11-13 have no such source to remove. Throwing for that failed the whole
+        // UNSTRIP, UNFLOAT and NATIVE there, over the one step those phones do not need.
+        if (!hasInsetsSource()) return;
         int type = android.view.WindowInsets.Type.captionBar();
         java.lang.reflect.Method m = pickInsetsMethod("removeInsetsSource");
         try {
@@ -420,6 +495,13 @@ final class Wm {
             Throwable c = e.getCause() != null ? e.getCause() : e;
             throw new Refl.WmError("removeInsetsSource: " + c);
         }
+    }
+
+    private static boolean hasInsetsSource() {
+        for (java.lang.reflect.Method m : wctClass().getDeclaredMethods()) {
+            if (m.getName().equals("removeInsetsSource")) return true;
+        }
+        return false;
     }
 
     /**

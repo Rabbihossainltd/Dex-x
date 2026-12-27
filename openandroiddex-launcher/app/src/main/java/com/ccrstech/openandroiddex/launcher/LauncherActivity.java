@@ -7324,6 +7324,7 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
             }, RESTORE_FALLBACK_MS);
             return;
         }
+        if (CaptionService.raiseUnseen(pkg)) return;
         startWindowed(app);
     }
 
