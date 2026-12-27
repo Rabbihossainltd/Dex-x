@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
@@ -2197,6 +2197,30 @@ pub fn adb_ack_requests(app: tauri::AppHandle, serial: String, id: u64) -> Resul
 /// Nothing is installed and nothing is force-stopped, either of which would
 /// end that Linux; everything else the deploy grants and starts, it grants
 /// and starts again.
+/// Per-serial generation counter for `adb_start_launcher`.
+///
+/// When scrcpy reconnects mid-deploy (for instance right after `adb install`
+/// kills the old launcher process on HyperOS/MIUI), a newer deploy starts for
+/// the new virtual display. The older deploy checks this before running
+/// destructive `am force-stop` / `am start` or enabling accessibility services
+/// so it cannot tear down or race the newer session.
+fn deploy_generations() -> &'static Mutex<HashMap<String, u64>> {
+    static MAP: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn next_deploy_gen(serial: &str) -> u64 {
+    let mut map = deploy_generations().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(serial.to_string()).or_insert(0);
+    *entry += 1;
+    *entry
+}
+
+fn is_current_deploy_gen(serial: &str, deploy_gen: u64) -> bool {
+    let map = deploy_generations().lock().unwrap_or_else(|e| e.into_inner());
+    map.get(serial).copied() == Some(deploy_gen)
+}
+
 #[tauri::command(async)]
 pub fn adb_start_launcher(
     app: tauri::AppHandle,
@@ -2204,6 +2228,7 @@ pub fn adb_start_launcher(
     display_id: i32,
     resume: Option<bool>,
 ) -> Result<String, String> {
+    let deploy_gen = next_deploy_gen(&serial);
     let mut resume = resume.unwrap_or(false);
     log::info!(
         "── deploy launcher on {serial}, display {display_id}{} ──",
@@ -2417,6 +2442,13 @@ pub fn adb_start_launcher(
     }
     exempt_from_power_saving(&app, &serial);
 
+    if !is_current_deploy_gen(&serial, deploy_gen) {
+        log::info!(
+            "deploy launcher on {serial}, display {display_id} superseded by a newer deploy — skipping force-stop/start"
+        );
+        return Ok("superseded".into());
+    }
+
     // fresh task, pinned fullscreen (windowingMode 1): the launcher IS the
     // desktop surface even though the display defaults to freeform. A
     // running instance keeps its old windowing mode, hence the force-stop —
@@ -2474,6 +2506,12 @@ pub fn adb_start_launcher(
     // wiped again microseconds later, and the appop (which force-stop does NOT
     // clear) is left looking granted, so the state reads as "permission fine,
     // service just isn't running".
+    if !is_current_deploy_gen(&serial, deploy_gen) {
+        log::info!(
+            "deploy launcher on {serial}, display {display_id} superseded after start — skipping service re-enable"
+        );
+        return Ok("superseded".into());
+    }
     enable_caption_service(&app, &serial);
     // …and not always microseconds: the prune rides the package's restart
     // broadcast, which a phone still busy with the install delivers late. On a

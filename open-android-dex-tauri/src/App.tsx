@@ -534,8 +534,17 @@ export default function App() {
       // went with it. Put the launcher back on it, around the running one.
       logInfo(`launch: the desktop came back on display ${displayId} — putting the launcher back on it`);
       invoke("adb_start_launcher", { serial: device.serial, displayId, resume: true })
-        .then(() => logInfo("launch: desktop ready again"))
-        .catch((e) => logError(`launch: could not put the launcher back — ${String(e)}`));
+        .then(() => {
+          if (deployedFor.current !== displayId) return;
+          logInfo("launch: desktop ready again");
+        })
+        .catch((e) => {
+          if (deployedFor.current !== displayId) {
+            logInfo(`launch: ignoring stale reconnect failure for display ${displayId} (now on ${deployedFor.current})`);
+            return;
+          }
+          logError(`launch: could not put the launcher back — ${String(e)}`);
+        });
       return;
     }
     sawDesktop.current = true;
@@ -545,8 +554,15 @@ export default function App() {
     // By here it is almost always already done, and this await costs nothing —
     // but it is what makes "fired, not awaited" above safe rather than a race.
     Promise.resolve(prepareProfile.current)
-      .then(() => invoke("adb_start_launcher", { serial: device.serial, displayId, resume: resumeLauncher.current }))
       .then(() => {
+        if (deployedFor.current !== displayId) return undefined;
+        return invoke("adb_start_launcher", { serial: device.serial, displayId, resume: resumeLauncher.current });
+      })
+      .then((res) => {
+        if (res === undefined || deployedFor.current !== displayId) {
+          logInfo(`launch: ignoring stale deploy completion for display ${displayId} (now on ${deployedFor.current})`);
+          return;
+        }
         logInfo("launch: desktop ready");
         setProgress((p) => ({ ...p, step: 3, waiting: false }));
         setPhase({ kind: "ready", device });
@@ -559,6 +575,14 @@ export default function App() {
         setTimeout(() => appWindow.hide().catch(() => {}), 1400);
       })
       .catch((e) => {
+        // A scrcpy reconnect (for example right after `adb install` restarts
+        // the launcher process) creates a new virtual display while an older
+        // deploy is still finishing. Never let the old deploy tear down the
+        // newer, healthy session.
+        if (deployedFor.current !== displayId) {
+          logInfo(`launch: ignoring stale deploy failure for display ${displayId} (now on ${deployedFor.current}): ${String(e)}`);
+          return;
+        }
         // The phone dropping off adb part way through is not a failed launch.
         // Samsung's MTP service switches the port to file transfer about five
         // seconds after it is plugged in, which restarts adbd and every adb
