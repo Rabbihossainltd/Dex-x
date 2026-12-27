@@ -656,8 +656,11 @@ queues `own <package>`, and `apps::open_from_desktop` opens or focuses its windo
 If that fails, the app opens on the desktop as before.
 
 The desktop's taskbar lists these windows with its own. On Windows they stay over
-the desktop when it is clicked, except maximised or full screen. An app started
-from a notification, a widget or another app still opens on the desktop.
+the desktop when it is clicked, except maximised or full screen. An app that comes
+up on the desktop some other way (a notification, a link, a widget) is moved into a
+window here once it has stayed for three polls (`Enforcer::take_arrivals`), with what
+it was showing. Permission questions, choosers and this app's own windows stay on
+the desktop.
 
 ## Playing a game
 

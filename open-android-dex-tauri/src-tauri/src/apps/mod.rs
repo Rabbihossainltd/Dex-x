@@ -63,7 +63,7 @@ use win as native;
 #[cfg(windows)]
 pub(crate) use win::app_user_model_id;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 #[cfg(any(windows, target_os = "macos"))]
 use std::sync::atomic::AtomicBool;
@@ -506,6 +506,14 @@ pub(crate) fn opens_for_desktop(manufacturer: &str) -> bool {
     NATIVE_WINDOWS && manufacturer.trim().eq_ignore_ascii_case("xiaomi")
 }
 
+/// Apps whose window never showed them, and when: the desktop keeps those for a while, so
+/// that the next click opens them there.
+static NO_WINDOW: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn has_no_window(pkg: &str) -> bool {
+    NO_WINDOW.lock().unwrap().get(pkg).is_some_and(|t| t.elapsed() < Duration::from_secs(300))
+}
+
 /// An app clicked in the phone's desktop, in a window of its own over the desktop. One at a
 /// time: a second click finds the first one's window.
 pub(crate) fn open_from_desktop(app: &tauri::AppHandle, serial: &str, pkg: &str) -> Result<(), String> {
@@ -519,9 +527,31 @@ pub(crate) fn open_from_desktop(app: &tauri::AppHandle, serial: &str, pkg: &str)
     Ok(())
 }
 
-/// The packages of `serial`'s phone with a window here, for its desktop's taskbar.
-pub(crate) fn packages_open(serial: &str) -> Vec<String> {
-    open_windows().into_iter().filter(|w| w.serial == serial || w.phone == serial).map(|w| w.pkg).collect()
+/// `pkg` came up on the desktop by itself — a notification, a link, a widget: into a window
+/// here. One already open has just lost its app to the desktop, and closes itself first.
+pub(crate) fn take_from_desktop(app: &tauri::AppHandle, serial: &str, pkg: &str) -> Result<(), String> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let phone = way_to(app, serial).phone;
+        let until = Instant::now() + Duration::from_secs(4);
+        while window_of(&phone, pkg).is_some() {
+            if Instant::now() >= until {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    open_from_desktop(app, serial, pkg)
+}
+
+/// The phone a desktop over `serial` shows: its windows here may take another way to it.
+pub(crate) fn phone_at(app: &tauri::AppHandle, serial: &str) -> String {
+    way_to(app, serial).phone
+}
+
+/// The apps of `phone` with a window here, for its desktop's taskbar. Not its Linux windows.
+pub(crate) fn packages_open(phone: &str) -> Vec<String> {
+    open_windows().into_iter().filter(|w| w.phone == phone && !w.pkg.starts_with("linux:")).map(|w| w.pkg).collect()
 }
 
 /// `since` says what `clicked` was, for the log: the click, or this run starting.
@@ -1378,6 +1408,7 @@ impl link::Host for WindowHost {
                 // A window that was showing its app says so itself: the page
                 // only hears of one that never got its app.
                 if !self.live.load(Ordering::SeqCst) {
+                    NO_WINDOW.lock().unwrap().insert(pkg.clone(), Instant::now());
                     let _ = app.emit(
                         "apps:problem",
                         serde_json::json!({"serial": serial, "pkg": pkg, "label": self.label, "message": message}),

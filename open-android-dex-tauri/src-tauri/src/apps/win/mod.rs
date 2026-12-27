@@ -1495,11 +1495,13 @@ impl Ui {
         };
         let mouse = code.starts_with("Mouse");
         let on_picture = !mouse || self.bar_hit(lo(lp), hi(lp)) == Hit::None;
+        let held = self.buttons != 0;
         let Some(player) = self.game.as_mut() else { return false };
         let m = mods();
         let m = player.without_bound(Modifiers { ctrl: m.ctrl, alt: m.alt, win: m.win });
         match player.event(code, down, m, || on_picture) {
-            Answer::Pass => return mouse && aims,
+            // A button pressed before F1 is still let go.
+            Answer::Pass => return mouse && aims && (down || !held),
             Answer::ReleaseAll => {
                 self.stop_game();
                 self.say_game("Game keys off. F1 turns them on");
