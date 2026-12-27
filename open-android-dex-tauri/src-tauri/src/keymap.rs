@@ -218,7 +218,7 @@ pub fn keymap_display_info() -> Option<GameDisplayInfo> {
 /// each used to wait there for the phone: with the daemon gone that froze the whole app for
 /// as long as the connection took to fail. Off that thread they still need their order, so
 /// one worker sends them all. False when there is no worker to take it.
-fn send_input(job: impl FnOnce(&WmClient) + Send + 'static) -> bool {
+pub(crate) fn send_input(job: impl FnOnce(&WmClient) + Send + 'static) -> bool {
     type Job = Box<dyn FnOnce(&WmClient) + Send>;
     static QUEUE: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
     QUEUE
