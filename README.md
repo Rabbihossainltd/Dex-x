@@ -61,3 +61,8 @@ powershell -ExecutionPolicy Bypass -File tools\build-windows.ps1
 ```
 
 ---
+
+---
+
+**Powered by [Rabbi Hossain LTD](https://rabbihossainltd.online)** — software, Android apps and
+digital services by MD Rabbi Hossain (Kaliganj, Jhenaidah, Bangladesh).

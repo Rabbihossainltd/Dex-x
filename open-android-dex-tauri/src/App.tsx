@@ -1047,6 +1047,17 @@ export default function App() {
                 Dex-X {version}
               </p>
             )}
+            <p className="px-2.5 pb-1.5 text-[10px] text-[var(--ink-3)]">
+              Powered by{" "}
+              <a
+                href="https://rabbihossainltd.online"
+                target="_blank"
+                rel="noopener"
+                className="font-semibold underline decoration-dotted"
+              >
+                Rabbi Hossain LTD
+              </a>
+            </p>
           </>
         );
       }}
