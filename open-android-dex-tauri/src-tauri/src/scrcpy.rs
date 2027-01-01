@@ -2480,6 +2480,10 @@ struct Enforcer {
     /// given a window the shape it was designed for. Read once per session.
     phone_aspect: f32,
     default_freeform: bool,
+    /// This desktop's apps open in windows of their own here (apps::opens_for_desktop), and
+    /// the phone those are listed under. Asked of the phone once.
+    own_windows: Option<(bool, String)>,
+    arrivals: Arrivals,
     /// The `settings` chain that undoes this phone's desktop profile, read once
     /// per session and re-sent to the daemon on a timer. Empty when there is
     /// nothing to put back.
@@ -3303,6 +3307,26 @@ impl RequestPump {
             } else if cmd == "close" {
                 log::info!("request-pump [{}] close request: {arg}", self.key);
                 self.run_bg(&format!("am force-stop {arg}"))
+            } else if cmd == "own" {
+                // An app of the desktop's, in a window of its own on this computer. On a
+                // thread: the first one waits for the phone's app server to start.
+                let serial = self.key.split('|').next().unwrap_or("").to_string();
+                let (app, key, pkg) = (self.app.clone(), self.key.clone(), arg.to_string());
+                log::info!("request-pump [{key}] own window: {pkg}");
+                thread::spawn(move || {
+                    let opened = if crate::apps::has_no_window(&pkg) {
+                        Err("its last window never showed it".to_string())
+                    } else {
+                        crate::apps::open_from_desktop(&app, &serial, &pkg)
+                    };
+                    let Err(e) = opened else { return };
+                    log::warn!("request-pump [{key}] {pkg} has no window here ({e}) — opening it on the desktop");
+                    let _ = crate::adb::run_adb(
+                        &app,
+                        &["-s", &serial, "shell", &open_on_desktop_command(&pkg, display)],
+                    );
+                });
+                true
             } else if cmd == "qs" {
                 // Quick-settings toggle from the taskbar tray. arg is
                 // "<what>.on" / "<what>.off" (dots pass the charset check).
@@ -3668,6 +3692,23 @@ impl Enforcer {
                 pkgs.push(p);
             }
         }
+        let serial = self.key.split('|').next().unwrap_or("").to_string();
+        if self.own_windows.is_none() {
+            self.own_windows = self
+                .run("getprop ro.product.manufacturer")
+                .filter(|m| !m.trim().is_empty())
+                .map(|m| (crate::apps::opens_for_desktop(&m), crate::apps::phone_at(&self.app, &serial)));
+        }
+        let (own, phone) = self.own_windows.clone().unwrap_or_default();
+        let open = if own { crate::apps::packages_open(&phone) } else { Vec::new() };
+        for p in &open {
+            if !pkgs.contains(&p.as_str()) {
+                pkgs.push(p);
+            }
+        }
+        if own {
+            self.take_arrivals(tasks, &serial);
+        }
         let pkgs = pkgs.join(",");
         self.ticks = self.ticks.wrapping_add(1);
         // the request pump asks for a resync when it changes state the
@@ -3684,7 +3725,7 @@ impl Enforcer {
             // receiver reads the extras it knows by name and ignores the rest.
             let tp = crate::gestures::host_has_touchpad();
             self.run_bg(&format!(
-                "am broadcast -a com.ccrstech.openandroiddex.launcher.RUNNING --ei seq {seq} --ez fs {fs} --ez tp {tp} --es pkgs '{pkgs}'"
+                "am broadcast -a com.ccrstech.openandroiddex.launcher.RUNNING --ei seq {seq} --ez fs {fs} --ez tp {tp} --ez own {own} --es pkgs '{pkgs}'"
             ));
             // -p, unlike RUNNING above: this one carries a credential, and
             // RUNNING is deliberately unaddressed so any receiver of ours can
@@ -3698,6 +3739,35 @@ impl Enforcer {
                 ));
             }
             self.last_pkgs = Some(pkgs);
+        }
+    }
+
+    /// An app on the desktop that did not come by the launcher's `own` request goes into a
+    /// window of its own like the rest. Only one a launcher can open: a permission question
+    /// or a chooser stays where it was asked.
+    fn take_arrivals(&mut self, tasks: &[TaskRec], serial: &str) {
+        let here: Vec<(u32, String)> = tasks
+            .iter()
+            .filter(|t| (t.visible || t.visible_requested) && !t.is_ours())
+            .map(|t| (t.id, t.root_comp.split('/').next().unwrap_or("").to_string()))
+            .filter(|(_, p)| !p.is_empty() && !crate::apps::has_no_window(p))
+            .collect();
+        for (task, pkg) in self.arrivals.due(&here, Instant::now()) {
+            let opens = self
+                .run(&format!("{} {pkg} | tail -n 1", RESOLVE_LAUNCHER))
+                .is_some_and(|o| o.trim().starts_with(&format!("{pkg}/")));
+            if !opens {
+                continue;
+            }
+            // The room kept for a title bar would come along as a black band.
+            self.wm.unstrip(self.last_display, task as i32);
+            log::info!("freeform-enforcer [{}] {pkg} (task {task}) came up on the desktop — into its own window", self.key);
+            let (app, key, serial) = (self.app.clone(), self.key.clone(), serial.to_string());
+            thread::spawn(move || {
+                if let Err(e) = crate::apps::take_from_desktop(&app, &serial, &pkg) {
+                    log::warn!("freeform-enforcer [{key}] {pkg} stays on the desktop: {e}");
+                }
+            });
         }
     }
 
@@ -3962,6 +4032,19 @@ impl Enforcer {
                 }
             }
         }
+        // HyperOS takes the overlay permission back about a second after an install, which
+        // is after the deploy has read it back as granted. The taskbar and the app drawer
+        // are then hidden with their windows still up; the grant shows them again.
+        if self.ticks % ARM_EVERY_TICKS == ARM_EVERY_TICKS / 2
+            && self
+                .run(&keep_overlay_command())
+                .is_some_and(|o| o.contains("regranted"))
+        {
+            log::warn!(
+                "freeform-enforcer [{}] the phone had taken the overlay permission back — granted again",
+                self.key
+            );
+        }
         // grep on the device: the full dump is hundreds of KB and shipping
         // it 5x/second would dominate the tick; the parser only needs these
         // four line shapes. Measured ~70ms — the launcher's request queue is
@@ -3987,6 +4070,55 @@ impl Enforcer {
         self.broadcast(&tasks);
         self.transfer_pass();
     }
+}
+
+const RESOLVE_LAUNCHER: &str = "cmd package resolve-activity --brief \
+     -a android.intent.action.MAIN -c android.intent.category.LAUNCHER";
+
+/// The apps' tasks seen on the desktop, to take each once for every time it comes.
+#[derive(Default)]
+struct Arrivals {
+    /// How many polls each has been here; TAKEN once it was.
+    seen: HashMap<(u32, String), u32>,
+    last: HashMap<String, Instant>,
+}
+
+impl Arrivals {
+    const TAKEN: u32 = u32::MAX;
+    /// An activity that only passes through is gone by then.
+    const SETTLED: u32 = 3;
+    /// One that will not stay in its window must not be chased back and forth.
+    const APART: Duration = Duration::from_secs(10);
+
+    fn due(&mut self, here: &[(u32, String)], now: Instant) -> Vec<(u32, String)> {
+        self.seen.retain(|k, _| here.contains(k));
+        let mut out = Vec::new();
+        for k in here {
+            let n = self.seen.entry(k.clone()).or_insert(0);
+            *n = n.saturating_add(1);
+            let recent = self.last.get(&k.1).is_some_and(|t| now.duration_since(*t) < Self::APART);
+            if *n == Self::TAKEN || *n < Self::SETTLED || recent {
+                continue;
+            }
+            *n = Self::TAKEN;
+            self.last.insert(k.1.clone(), now);
+            out.push(k.clone());
+        }
+        out
+    }
+}
+
+/// Starts `pkg`'s launcher activity in a freeform window on the desktop.
+fn open_on_desktop_command(pkg: &str, display: i32) -> String {
+    format!(
+        "am start --display {display} --windowingMode 5 -n \"$({RESOLVE_LAUNCHER} {pkg} | tail -n 1)\""
+    )
+}
+
+/// Grants the launcher's overlay permission if the phone has withdrawn it, and says so.
+fn keep_overlay_command() -> String {
+    let op = format!("{} SYSTEM_ALERT_WINDOW", crate::adb::LAUNCHER_PACKAGE);
+    format!("appops get {op} | grep -q allow || {{ appops set {op} allow; echo regranted; }}")
 }
 
 /// The session's virtual display and its density, or None once the session
@@ -4105,6 +4237,8 @@ fn spawn_freeform_enforcer(
                 last_display: -1,
                 phone_aspect: 1080.0 / 2340.0,
                 default_freeform: false,
+                own_windows: None,
+                arrivals: Default::default(),
                 undo_globals,
                 // As if just started: the deploy starts the daemon itself a
                 // moment after the display comes up, and a second start racing
@@ -5256,6 +5390,29 @@ mod tests {
 
     /// A desktop takes its density off before its display goes, on the
     /// Androids that would keep it, and only on its own display.
+    #[test]
+    fn an_app_that_comes_to_the_desktop_is_taken_once_each_time() {
+        let (mut a, t0) = (Arrivals::default(), Instant::now());
+        let app = vec![(7u32, "com.whatsapp".to_string())];
+        assert!(a.due(&app, t0).is_empty() && a.due(&app, t0).is_empty());
+        assert_eq!(a.due(&app, t0), app);
+        assert!(a.due(&app, t0 + Duration::from_secs(60)).is_empty());
+        a.due(&[], t0);
+        for _ in 0..5 {
+            assert!(a.due(&app, t0 + Duration::from_secs(5)).is_empty());
+        }
+        assert_eq!(a.due(&app, t0 + Duration::from_secs(11)), app);
+    }
+
+    #[test]
+    fn the_fallback_starts_what_the_phone_resolves() {
+        assert_eq!(
+            open_on_desktop_command("com.a.b", 5),
+            "am start --display 5 --windowingMode 5 -n \"$(cmd package resolve-activity --brief \
+             -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.a.b | tail -n 1)\""
+        );
+    }
+
     #[test]
     fn an_ending_desktop_takes_its_density_off_where_android_would_keep_it() {
         let cmd = super::density_reset_command(7);

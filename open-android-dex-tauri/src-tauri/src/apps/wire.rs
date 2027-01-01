@@ -12,6 +12,7 @@
 //!                   0x21 x u16, y u16, h f32, v f32, meta u32   — the wheel, in notches
 //!                   0x22 down u8, repeat u8, code u16, meta u32 — a key: Android's code and meta
 //!                   0x23 UTF-8                                  — characters typed
+//!                   0x24 finger u8, action u8, x u16, y u16     — a game key's finger: 0 up, 1 down, 2 move, 3 all up
 //! ```
 
 use std::io::{self, Read};
@@ -24,6 +25,7 @@ pub const POINTER: u8 = 0x20;
 pub const SCROLL: u8 = 0x21;
 pub const KEY: u8 = 0x22;
 pub const TEXT: u8 = 0x23;
+pub const TOUCH: u8 = 0x24;
 
 /// A key frame at a high bit rate is the largest thing that comes; nothing
 /// honest is near this.
@@ -100,6 +102,19 @@ pub fn text(s: &str) -> Vec<u8> {
     frame(TEXT, s.as_bytes())
 }
 
+/// `action` as the keymapper names it; anything else lifts every finger.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn touch(finger: u8, action: &str, x: u16, y: u16) -> Vec<u8> {
+    let action = match action {
+        "up" => 0,
+        "down" => 1,
+        "move" => 2,
+        _ => 3,
+    };
+    let ([xh, xl], [yh, yl]) = (x.to_be_bytes(), y.to_be_bytes());
+    frame(TOUCH, &[finger, action, xh, xl, yh, yl])
+}
+
 /// A video message's parts: its flags, its timestamp (the phone's
 /// CLOCK_MONOTONIC, in µs) and the H.264 it carries.
 pub fn video(data: &[u8]) -> Option<(u8, u64, &[u8])> {
@@ -123,6 +138,7 @@ mod tests {
         let mut bytes = json(&serde_json::json!({"t": "open", "pkg": "com.android.settings"}));
         bytes.extend(pointer(1, 300, 700, 0x1000));
         bytes.extend(key(true, 2, 66, 0));
+        bytes.extend(touch(3, "move", 300, 700));
         let mut r = &bytes[..];
         let a = read(&mut r).unwrap().unwrap();
         assert_eq!(a.kind, JSON);
@@ -131,6 +147,8 @@ mod tests {
         assert_eq!((b.kind, b.data), (POINTER, vec![1, 1, 44, 2, 188, 0, 0, 16, 0]));
         let c = read(&mut r).unwrap().unwrap();
         assert_eq!((c.kind, c.data), (KEY, vec![1, 2, 0, 66, 0, 0, 0, 0]));
+        let d = read(&mut r).unwrap().unwrap();
+        assert_eq!((d.kind, d.data), (TOUCH, vec![3, 2, 1, 44, 2, 188]));
         assert!(read(&mut r).unwrap().is_none());
     }
 

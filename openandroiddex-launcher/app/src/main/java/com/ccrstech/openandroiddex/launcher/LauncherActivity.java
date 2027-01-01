@@ -940,6 +940,8 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
             if (intent.hasExtra("fs")) {
                 setPcFullscreen(intent.getBooleanExtra("fs", pcFullscreen));
             }
+            // Absent from a computer that cannot: this phone's own windows then.
+            pcOpensApps = intent.getBooleanExtra("own", false);
             // …and so does whether that computer has a touchpad we can read.
             // Stored rather than acted on: the only consumer is the Settings
             // window, which may not be open, and which cannot ask the PC
@@ -1092,6 +1094,8 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
 
     /** Packages CaptionService has minimised — open, but deliberately not visible. */
     private final LinkedHashSet<String> minimisedPkgs = new LinkedHashSet<>();
+    /** The computer opens each app in a window of its own, not this desktop in freeform. */
+    private boolean pcOpensApps;
     /**
      * The per-window view of the same set: top activity class names. The
      * package set cannot tell our own two windows (Settings, Linux) apart, and
@@ -7179,7 +7183,26 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
                     .invoke(opts, 5 /* WINDOWING_MODE_FREEFORM */);
         } catch (Exception ignored) {
         }
+        fullSizeFreeform(opts);
         return opts;
+    }
+
+    /**
+     * Ask HyperOS for a window at its real size.
+     *
+     * It lays a freeform app out larger and draws it at 0.7, so the window on screen is
+     * not the rect every title bar and resize edge here is placed by. The scale is a
+     * launch option on Xiaomi's build alone; elsewhere the lookup finds nothing.
+     */
+    static void fullSizeFreeform(ActivityOptions opts) {
+        try {
+            Object extra = ActivityOptions.class.getMethod("getActivityOptionsInjector").invoke(opts);
+            extra.getClass().getMethod("setFreeformScale", float.class).invoke(extra, 1f);
+        } catch (NoSuchMethodException notXiaomi) {
+            // every other phone
+        } catch (Throwable t) {
+            DexLog.warn("launch", "could not ask for a full-size window", t);
+        }
     }
 
     private ActivityOptions shapeForDesktop(ActivityOptions opts, Rect bounds) {
@@ -7482,6 +7505,13 @@ public class LauncherActivity extends Activity implements WidgetLaunch.Desktop {
     /** Start an app in a freeform window on the desktop display. */
     private void startWindowed(AppEntry app) {
         final String pkg = app.component.getPackageName();
+        if (pcOpensApps && !onPhone()) {
+            RequestProvider.enqueue("own", pkg);
+            PhoneKeeper.noteDesktopPackage(this, pkg);
+            noteRecent(app.component);
+            if (runningPkgs.add(pkg)) refreshOpenApps();
+            return;
+        }
         Rect bounds = windowBoundsFor(pkg);
 
         Intent intent = new Intent(Intent.ACTION_MAIN)

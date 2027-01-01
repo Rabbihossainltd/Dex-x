@@ -80,7 +80,7 @@ final class GameTouch {
     }
 
     static synchronized void releaseAll(int displayId) {
-        DisplayState st = DISPLAYS.get(displayId);
+        DisplayState st = DISPLAYS.remove(displayId);
         if (st != null) st.releaseAll();
     }
 

@@ -283,8 +283,12 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
     }));
   };
 
-  const addNode = (kind: "tap" | "joystick") => {
+  const addNode = (kind: "tap" | "joystick" | "aim") => {
     if (!activeProfile) return;
+    if (kind === "aim" && activeProfile.nodes.some((n) => n.kind === "aim")) {
+      notify("This layout has its mouse aim already", "info");
+      return;
+    }
     const slot = nextFreeSlot(activeProfile.nodes);
     if (slot === null) {
       notify("A layout holds 10 controls, one for each finger. Delete one to add another.", "warn");
@@ -294,7 +298,9 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
     const node: KeymapNode =
       kind === "joystick"
         ? { id, kind, label: "Move", key: "WASD", x: 0.16, y: 0.76, radius: 0.1, slot }
-        : { id, kind, label: `Key ${slot + 1}`, key: `KeyE`, x: 0.5, y: 0.5, radius: 0.05, slot };
+        : kind === "aim"
+          ? { id, kind, label: "Aim", key: "Mouse", x: 0.55, y: 0.42, radius: 0.2, slot }
+          : { id, kind, label: `Key ${slot + 1}`, key: `KeyE`, x: 0.5, y: 0.5, radius: 0.05, slot };
     mutateProfile((p) => ({ ...p, nodes: [...p.nodes, node] }));
     setSelectedNodeId(id);
   };
@@ -305,12 +311,13 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
     setSelectedNodeId(null);
   };
 
-  const createProfile = () => {
+  const createProfile = async () => {
     const id = `custom-${Date.now().toString(36)}`;
+    const windows = await invoke<{ pkg: string }[]>("apps_windows").catch(() => []);
     const p: GameProfile = {
       id,
       name: `Custom Game ${profiles.length + 1}`,
-      packageName: displayInfo?.foregroundPackage ?? "",
+      packageName: windows[windows.length - 1]?.pkg ?? displayInfo?.foregroundPackage ?? "",
       nodes: [
         { id: "move", kind: "joystick", label: "Move", key: "WASD", x: 0.16, y: 0.76, radius: 0.1, slot: 0 },
       ],
@@ -439,15 +446,35 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
           >
             + WASD Pad
           </button>
+          <button
+            type="button"
+            onClick={() => addNode("aim")}
+            disabled={playMode}
+            className="rounded border border-white/15 px-2 py-1 hover:bg-white/10 disabled:opacity-40"
+          >
+            + Mouse Aim
+          </button>
+          <input
+            value={activeProfile?.packageName ?? ""}
+            onChange={(e) => {
+              const packageName = e.target.value.trim();
+              mutateProfile((p) => ({ ...p, packageName }));
+            }}
+            disabled={playMode || !activeProfile}
+            aria-label="Game package this layout is for"
+            placeholder="com.example.game"
+            spellCheck={false}
+            className="w-52 rounded border border-white/15 bg-[#0b0e14] px-2 py-1 text-xs text-white disabled:opacity-40"
+          />
           {selectedNode && !playMode && (
             <>
-              <button
+              {selectedNode.kind === "tap" && <button
                 type="button"
                 onClick={() => setRebinding(true)}
                 className="rounded border border-sky-400/50 bg-sky-500/20 px-2 py-1 text-sky-200 hover:bg-sky-500/30"
               >
                 {rebinding ? "Press a key, or click the layout (Esc cancels)…" : `Rebind (${formatKeyBadge(selectedNode.key)})`}
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={deleteSelected}
@@ -485,7 +512,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
 
             {activeProfile?.nodes.map((node) => {
               const isSelected = node.id === selectedNodeId;
-              const isJoy = node.kind === "joystick";
+              const isJoy = node.kind === "joystick" || node.kind === "aim";
               const sizePx = isJoy ? Math.round(node.radius * 520) : 44;
               return (
                 <button
@@ -524,7 +551,7 @@ export function KeymapPanel({ open, onClose, onNotify }: Props) {
             <strong> Start PLAY Mode</strong> sends true 10-finger multi-touch over <code>wmd</code> (PC_ONLY, no anti-cheat hook) ·
             {IS_WINDOWS && (
               <>
-                In the game, <strong>F1</strong> gives the keyboard and mouse back, and takes them again ·
+                In the game's own window, <strong>F1</strong> starts and stops the saved layout made for its package ·
               </>
             )}
             <strong> Ctrl+Alt+R</strong> releases all fingers immediately.

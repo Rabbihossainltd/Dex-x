@@ -443,7 +443,8 @@ public final class CaptionService extends AccessibilityService {
         CaptionService s = live;
         if (s == null) return true;
         Long since = s.unhostedSince.get(taskId);
-        return since != null && SystemClock.uptimeMillis() - since > 4000;
+        return CaptionRule.stalled(dressedTask(taskId), CaptionFallback.hasBar(taskId),
+                since == null ? 0 : SystemClock.uptimeMillis() - since);
     }
 
     /**
@@ -798,7 +799,7 @@ public final class CaptionService extends AccessibilityService {
      * from the platform's. Geometry cannot: ours sits at the same origin, spans the same
      * width and is the same height as the thing it covers.
      */
-    private static final String CAPTION_WINDOW_TITLE = "openandroiddex-caption";
+    private static final String CAPTION_WINDOW_TITLE = CaptionRule.OUR_TITLE;
 
     private static final class Caption {
         SurfaceControlViewHost host;
@@ -1655,7 +1656,7 @@ public final class CaptionService extends AccessibilityService {
                     ? Math.min(CaptionRule.FORGET_AFTER + 1, quietPasses.merge(t.taskId, 1, Integer::sum))
                     : quietPasses.merge(t.taskId, 0, (a, b) -> 0);
             quietPasses.put(t.taskId, quiet);
-            if (host == null && !CaptionFallback.hasBar(t.taskId)) {
+            if (host == null && !CaptionFallback.hasBar(t.taskId) && !dressedTask(t.taskId)) {
                 if (!unhostedSince.containsKey(t.taskId)) {
                     unhostedSince.put(t.taskId, SystemClock.uptimeMillis());
                 }
@@ -1742,6 +1743,7 @@ public final class CaptionService extends AccessibilityService {
                     trace("task " + t.taskId + ": the platform's caption owns this window —"
                             + " handing it to the overlay renderer");
                 }
+                hideFloatingBar(t.taskId);
                 hideCurtain(t.taskId);
                 continue;
             }
@@ -2074,10 +2076,16 @@ public final class CaptionService extends AccessibilityService {
         return sb.toString();
     }
 
-    /** One of our own bars, by the title stamped on it in {@link #params}. */
-    private static boolean isOurs(AccessibilityWindowInfo w) {
-        CharSequence t = w.getTitle();
-        return t != null && CAPTION_WINDOW_TITLE.contentEquals(t);
+    /** One of our own bars — see {@link CaptionRule#isOurs}. */
+    private boolean isOurs(AccessibilityWindowInfo w) {
+        if (CaptionRule.isOurs(w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
+                w.getTitle())) {
+            return true;
+        }
+        // The overlay renderer's bar, where its title did not land: the owner says it.
+        if (w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) return false;
+        android.view.accessibility.AccessibilityNodeInfo root = w.getRoot();
+        return root != null && getPackageName().contentEquals(String.valueOf(root.getPackageName()));
     }
 
     /**
@@ -2653,13 +2661,18 @@ public final class CaptionService extends AccessibilityService {
         // The field is @hide, hence the reflection, and the whole thing is optional: if it
         // does not land, or an embedded hierarchy never surfaces the title, every picker
         // still rejects our bars on height. This is only ever a second, cheaper filter.
+        stampTitle(lp);
+        return lp;
+    }
+
+    /** Mark a bar as ours in the accessibility window list. */
+    static void stampTitle(WindowManager.LayoutParams lp) {
         try {
             WindowManager.LayoutParams.class
                     .getField("accessibilityTitle")
                     .set(lp, CAPTION_WINDOW_TITLE);
         } catch (Throwable ignored) {
         }
-        return lp;
     }
 
     /**

@@ -37,6 +37,7 @@ public final class Probe {
                 case "sig":     sig(args); break;
                 case "strip":   strip(args); break;
                 case "fingers": fingers(args); break;
+                case "vendor":  vendor(); break;
                 default: usage();
             }
         } catch (Throwable t) {
@@ -53,7 +54,44 @@ public final class Probe {
         System.out.println("  decors <displayId> [on|off]             read / set system decorations");
         System.out.println("  focusable <displayId> <taskId> <0|1>");
         System.out.println("  stack <displayId> <lowTaskId> <highTaskId>   one WCT, low then high to top");
+        System.out.println("  vendor                                  Xiaomi's own freeform windows, their scale and rect");
         System.out.println("  fingers <n> <x1> <y1> <x2> <y2> <ms> [gap]   n fingers slid together on the phone's screen");
+    }
+
+    /** What Xiaomi's freeform keeps about its windows (its own scale and rect), and its calls. */
+    private static void vendor() throws Exception {
+        Class<?> manager = Refl.clsOrNull("miui.app.MiuiFreeFormManager");
+        if (manager == null) {
+            System.out.println("no vendor freeform on this phone");
+            return;
+        }
+        for (String name : new String[]{"miui.app.MiuiFreeFormManager",
+                "miui.app.IMiuiFreeFormManager", "android.app.ActivityOptionsInjector"}) {
+            Class<?> c = Refl.clsOrNull(name);
+            System.out.println(name + (c == null ? ": none" : ""));
+            if (c == null) continue;
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) System.out.println("  " + m);
+        }
+        java.util.Set<Integer> displays = new java.util.TreeSet<>();
+        for (Wm.TaskRec t : Wm.allTasks()) {
+            displays.add(t.displayId);
+            if (t.windowingMode == 5) System.out.println(t.line(0));
+        }
+        for (int display : displays) {
+            List<?> infos = (List<?>) Refl.callStatic(manager, "getAllFreeFormStackInfosOnDisplay",
+                    new Class<?>[]{int.class}, display);
+            System.out.println("display " + display + ": " + (infos == null ? "null" : infos.size()));
+            if (infos == null) continue;
+            for (Object info : infos) {
+                StringBuilder line = new StringBuilder("  ");
+                for (java.lang.reflect.Field f : info.getClass().getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    line.append(f.getName()).append('=').append(f.get(info)).append(' ');
+                }
+                System.out.println(line);
+            }
+        }
     }
 
     // ── caps ───────────────────────────────────────────────────────────────

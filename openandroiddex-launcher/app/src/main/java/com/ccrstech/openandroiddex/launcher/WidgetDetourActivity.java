@@ -283,6 +283,7 @@ public final class WidgetDetourActivity extends Activity {
                     .invoke(opts, 5 /* WINDOWING_MODE_FREEFORM */);
         } catch (Exception ignored) {
         }
+        LauncherActivity.fullSizeFreeform(opts);
         return opts.toBundle();
     }
 }

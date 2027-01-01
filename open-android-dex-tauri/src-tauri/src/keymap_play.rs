@@ -5,6 +5,9 @@
 //! on, a low-level keyboard and mouse hook takes the bound keys from that window and turns
 //! them into touches. Everything else, and every key pressed anywhere else, is passed on.
 //!
+//! A game in a window of its own (apps/win) needs no hook: that window plays the layout
+//! saved for its app itself, with the same [`Player`], and its mouse aims.
+//!
 //! The hooks are Windows'. On other hosts [`keymap_play`] answers false and the panel says
 //! that it has to stay in front.
 
@@ -44,17 +47,17 @@ pub fn keymap_play(layout: Option<Layout>) -> bool {
 
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, PartialEq)]
-struct Touch {
-    slot: u8,
-    action: &'static str,
-    x: f32,
-    y: f32,
+pub(crate) struct Touch {
+    pub slot: u8,
+    pub action: &'static str,
+    pub x: f32,
+    pub y: f32,
 }
 
 /// What to do about one key or button.
 #[cfg(any(windows, test))]
 #[derive(Debug, PartialEq)]
-enum Answer {
+pub(crate) enum Answer {
     /// Not ours: the window gets it.
     Pass,
     /// Ours, and these touches come of it.
@@ -65,27 +68,82 @@ enum Answer {
 
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Default)]
-struct Modifiers {
-    ctrl: bool,
-    alt: bool,
-    win: bool,
+pub(crate) struct Modifiers {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub win: bool,
 }
 
 #[cfg(any(windows, test))]
-struct Player {
+pub(crate) struct Player {
     layout: Layout,
     /// Keys whose press was taken, so that their repeats and release are too.
     taken: HashSet<String>,
     /// Of those, the ones holding a finger down.
     held: HashSet<String>,
     stick_down: bool,
+    /// Where the aiming finger is, while it is down.
+    aiming: Option<(f32, f32)>,
     paused: bool,
 }
 
 #[cfg(any(windows, test))]
 impl Player {
     fn new(layout: Layout) -> Self {
-        Player { layout, taken: HashSet::new(), held: HashSet::new(), stick_down: false, paused: false }
+        Player { layout, taken: HashSet::new(), held: HashSet::new(), stick_down: false, aiming: None, paused: false }
+    }
+
+    /// A game's window plays `nodes` on whatever its display is at each event ([`Player::sized`]).
+    pub fn for_window(nodes: Vec<KeymapNode>) -> Self {
+        Player::new(Layout { display_id: -1, width: 0, height: 0, nodes })
+    }
+
+    pub fn sized(&mut self, width: u32, height: u32) {
+        (self.layout.width, self.layout.height) = (width as i32, height as i32);
+    }
+
+    /// `mods` without a key that is itself a button of the layout: Ctrl to crouch is no shortcut.
+    pub fn without_bound(&self, mods: Modifiers) -> Modifiers {
+        let bound = |a: &str, b: &str| self.tap(a).is_some() || self.tap(b).is_some();
+        Modifiers {
+            ctrl: mods.ctrl && !bound("ControlLeft", "ControlRight"),
+            alt: mods.alt && !bound("AltLeft", "AltRight"),
+            win: mods.win,
+        }
+    }
+
+    fn aim_node(&self) -> Option<&KeymapNode> {
+        self.layout.nodes.iter().find(|n| n.kind == "aim")
+    }
+
+    pub fn aims(&self) -> bool {
+        self.aim_node().is_some()
+    }
+
+    /// The mouse moved this many display pixels: the aiming finger drags as far, put down
+    /// again at its middle when it leaves the patch of screen the game turns the view by.
+    pub fn aim(&mut self, dx: f32, dy: f32) -> Vec<Touch> {
+        let Some(node) = self.aim_node() else { return Vec::new() };
+        let (slot, (cx, cy)) = (node.slot, self.at(node));
+        let reach = node.radius * self.layout.width.min(self.layout.height) as f32;
+        let mut out = Vec::new();
+        let touch = |action, x, y| Touch { slot, action, x, y };
+        let (mut x, mut y) = match self.aiming {
+            Some(at) => at,
+            None => {
+                out.push(touch("down", cx, cy));
+                (cx, cy)
+            }
+        };
+        if (x + dx - cx).hypot(y + dy - cy) > reach && (x, y) != (cx, cy) {
+            out.push(touch("up", x, y));
+            out.push(touch("down", cx, cy));
+            (x, y) = (cx, cy);
+        }
+        (x, y) = (x + dx, y + dy);
+        out.push(touch("move", x, y));
+        self.aiming = Some((x, y));
+        out
     }
 
     fn at(&self, node: &KeymapNode) -> (f32, f32) {
@@ -111,7 +169,7 @@ impl Player {
 
     /// One key or button going down (repeats included) or up. `ours` is whether it is
     /// pressed at the desktop's window, asked only when the answer matters.
-    fn event(&mut self, code: &str, down: bool, mods: Modifiers, ours: impl FnOnce() -> bool) -> Answer {
+    pub fn event(&mut self, code: &str, down: bool, mods: Modifiers, ours: impl FnOnce() -> bool) -> Answer {
         if !down {
             if !self.taken.remove(code) {
                 return Answer::Pass;
@@ -133,6 +191,7 @@ impl Player {
             self.taken.insert(code.to_string());
             self.held.clear();
             self.stick_down = false;
+            self.aiming = None;
             if pause {
                 self.paused = !self.paused;
             }
@@ -183,7 +242,7 @@ impl Player {
 /// The browser's `event.code` for a key, which is what a profile stores. Both name the
 /// place on the keyboard and not the letter, so a layout plays the same on any language's.
 #[cfg(any(windows, test))]
-fn key_code(scan: u32, extended: bool) -> Option<&'static str> {
+pub(crate) fn key_code(scan: u32, extended: bool) -> Option<&'static str> {
     if extended {
         return Some(match scan {
             0x1C => "NumpadEnter",
@@ -423,6 +482,30 @@ mod tests {
         // A key with a button of its own does not steer.
         let mut p = player(vec![node("joystick", "WASD", 0), node("tap", "ArrowUp", 3)]);
         assert_eq!(p.event("ArrowUp", true, NONE, || true), touch(3, "down", 1000.0, 500.0));
+    }
+
+    #[test]
+    fn the_mouse_drags_one_finger_and_starts_again_at_the_edge() {
+        let mut p = Player::for_window(vec![node("aim", "Mouse", 8)]);
+        p.sized(2000, 1000);
+        let t = |action, x, y| Touch { slot: 8, action, x, y };
+        assert_eq!(p.aim(60.0, 0.0), vec![t("down", 1000.0, 500.0), t("move", 1060.0, 500.0)]);
+        assert_eq!(p.aim(0.0, 30.0), vec![t("move", 1060.0, 530.0)]);
+        assert_eq!(
+            p.aim(60.0, 0.0),
+            vec![t("up", 1060.0, 530.0), t("down", 1000.0, 500.0), t("move", 1060.0, 500.0)]
+        );
+        assert!(!game().aims() && game().aim(5.0, 5.0).is_empty());
+    }
+
+    #[test]
+    fn a_modifier_with_a_button_of_its_own_is_no_shortcut() {
+        let ctrl = Modifiers { ctrl: true, ..NONE };
+        let mut p = player(vec![node("tap", "ControlLeft", 0), node("tap", "KeyF", 1)]);
+        let m = p.without_bound(ctrl);
+        assert_eq!(p.event("ControlLeft", true, m, || true), touch(0, "down", 1000.0, 500.0));
+        assert_eq!(p.event("KeyF", true, m, || true), touch(1, "down", 1000.0, 500.0));
+        assert!(game().without_bound(ctrl).ctrl);
     }
 
     #[test]

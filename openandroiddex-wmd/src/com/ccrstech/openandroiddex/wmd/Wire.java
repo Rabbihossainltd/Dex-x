@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
  *                  0x21 x u16, y u16, h f32, v f32, meta u32  — the wheel, in notches
  *                  0x22 down u8, repeat u8, code u16, meta u32 — a key: Android's code and meta
  *                  0x23 UTF-8                                 — characters typed
+ *                  0x24 finger u8, action u8, x u16, y u16    — a game key's finger: 0 up, 1 down, 2 move, 3 all up
  * </pre>
  * A dropped file's connection is the one exception: its first message says
  * what is coming, and the file's bytes follow it raw (AppDrop).
@@ -41,6 +42,7 @@ final class Wire {
     static final byte SCROLL = 0x21;
     static final byte KEY = 0x22;
     static final byte TEXT = 0x23;
+    static final byte TOUCH = 0x24;
 
     /** Nothing the computer sends is near this; a key frame the phone sends can be. */
     private static final int MAX_IN = 4 * 1024 * 1024;

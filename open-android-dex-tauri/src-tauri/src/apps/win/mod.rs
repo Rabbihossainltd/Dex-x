@@ -79,7 +79,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, INPUT,
     INPUT_0, INPUT_MOUSE, MAPVK_VK_TO_CHAR, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
-    MOUSEINPUT, MOUSE_EVENT_FLAGS, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_CAPITAL, VK_CONTROL, VK_ESCAPE,
+    MOUSEINPUT, MOUSE_EVENT_FLAGS, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_F1,
     VK_F11, VK_F4, VK_LBUTTON, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RBUTTON, VK_RMENU, VK_RWIN, VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
@@ -93,6 +93,7 @@ use super::link::{self, DisplaySize, Event, Host, Link, NetSpec, Refused, Route,
 use super::shape;
 use super::sound;
 use super::wire;
+use crate::keymap_play::{key_code, Answer, Modifiers, Player, Touch};
 use frame::Hit;
 
 /// A window, from outside.
@@ -112,7 +113,23 @@ impl Window {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
-            let _ = SetForegroundWindow(hwnd);
+        }
+        to_front(hwnd);
+    }
+
+    /// Opened from the phone's desktop: it stays over the desktop's window when that is
+    /// clicked, as a window of a desktop does. Maximised or full screen it would hide all of
+    /// the desktop, and goes behind it.
+    pub fn stay_over_desktop(&self) {
+        let hwnd = self.shared.hwnd();
+        let mut over = OVER_DESKTOP.lock().unwrap();
+        if over.contains(&(hwnd.0 as isize)) {
+            return;
+        }
+        over.push(hwnd.0 as isize);
+        raise(hwnd);
+        if over.len() == 1 {
+            thread::spawn(keep_over_desktop);
         }
     }
 
@@ -183,6 +200,68 @@ impl Window {
     /// A line in the middle of the window while it has no picture; None takes it away.
     pub fn say(&self, text: Option<String>) {
         Shared::say(&self.shared, text);
+    }
+}
+
+static OVER_DESKTOP: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+/// Until the last of them closes. The desktop is another process's window: its coming to
+/// the front is looked for, not told.
+fn keep_over_desktop() {
+    let mut was = false;
+    loop {
+        thread::sleep(Duration::from_millis(50));
+        let ours = {
+            let mut over = OVER_DESKTOP.lock().unwrap();
+            over.retain(|h| unsafe { IsWindow(Some(HWND(*h as *mut _))).as_bool() });
+            if over.is_empty() {
+                return;
+            }
+            over.clone()
+        };
+        let front = crate::hotkeys::any_desktop_in_front();
+        if front && !was {
+            // From the top down, so raised from the last: they keep their order.
+            let mut found = Vec::new();
+            unsafe {
+                let mut next = GetTopWindow(None).ok();
+                while let Some(h) = next {
+                    if ours.contains(&(h.0 as isize)) {
+                        found.push(h);
+                    }
+                    next = GetWindow(h, GW_HWNDNEXT).ok();
+                }
+            }
+            for h in found.into_iter().rev() {
+                raise(h);
+            }
+        }
+        was = front;
+    }
+}
+
+/// Over every other ordinary window, without taking the keyboard.
+fn raise(hwnd: HWND) {
+    unsafe {
+        let framed = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() || !framed {
+            return;
+        }
+        // Another program is in front, and Windows puts a plain HWND_TOP under it.
+        for after in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            let _ = SetWindowPos(hwnd, Some(after), 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+}
+
+/// To the front, with the keyboard. Windows gives that only to the program that had the last
+/// input, and a click in the desktop was scrcpy's: an empty one of our own comes first.
+fn to_front(hwnd: HWND) {
+    unsafe {
+        SendInput(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT::default() } }],
+            std::mem::size_of::<INPUT>() as i32);
+        let _ = SetForegroundWindow(hwnd);
     }
 }
 
@@ -879,6 +958,7 @@ fn ui_thread(spec: Spec, host: Arc<dyn Host>, opened: Sender<Result<Arc<Window>,
         note_fades: 0,
         out: Out::No,
         taking: None,
+        game: None,
     });
     let state_ptr = Box::into_raw(state);
     let title: Vec<u16> = spec.label.encode_utf16().chain(std::iter::once(0)).collect();
@@ -967,8 +1047,8 @@ fn ui_thread(spec: Spec, host: Arc<dyn Host>, opened: Sender<Result<Arc<Window>,
         if !geo.max {
             let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         }
-        let _ = SetForegroundWindow(hwnd);
     }
+    to_front(hwnd);
     let window = Arc::new(Window {
         id: spec.id,
         pkg: spec.pkg.clone(),
@@ -1118,6 +1198,8 @@ struct Ui {
     out: Out,
     /// …and its files, on their way here before Windows' drag can carry them.
     taking: Option<(Offer, Arc<Taking>)>,
+    /// The game being played with the keyboard and mouse, from F1 to F1 (keymap_play.rs).
+    game: Option<Player>,
 }
 
 /// A drag of the app's carried out of the window, as far as it has got.
@@ -1318,6 +1400,117 @@ impl Ui {
         if self.shared.pressed.swap(h.code(), Ordering::SeqCst) != h.code() {
             self.shared.repaint();
         }
+    }
+
+    // ── a game's keys ──
+
+    /// F1: play the layout saved for this app, or stop. False when it has none.
+    fn toggle_game(&mut self, hwnd: HWND) -> bool {
+        if self.game.is_some() {
+            self.stop_game();
+            self.say_game("Game keys off. F1 turns them on");
+            return true;
+        }
+        let Some(nodes) = self.shared.link.host().game_keys() else { return false };
+        let player = Player::for_window(nodes);
+        let aims = player.aims();
+        self.shared.send(wire::json(&json!({"t": "leave"})));
+        self.game = Some(player);
+        if aims {
+            unsafe {
+                ShowCursor(false);
+            }
+            self.hold_cursor(hwnd);
+        }
+        self.say_game("Game keys on. F1 gives the keyboard and mouse back");
+        true
+    }
+
+    fn stop_game(&mut self) {
+        let Some(player) = self.game.take() else { return };
+        self.shared.send(wire::touch(0, "release", 0, 0));
+        if player.aims() {
+            unsafe {
+                let _ = ClipCursor(None);
+                ShowCursor(true);
+            }
+        }
+    }
+
+    fn say_game(&self, text: &str) {
+        Surface::note(&*self.shared, Some(text.into()), false);
+    }
+
+    /// The mouse is the game's view: kept in the middle of the picture, where it cannot leave.
+    fn hold_cursor(&self, hwnd: HWND) {
+        let (w, h) = *self.shared.client.lock().unwrap();
+        let bar = self.bar_height();
+        let (mut at, mut a, mut b) = (POINT { x: w as i32 / 2, y: bar + (h as i32 - bar) / 2 }, POINT { x: 0, y: bar }, POINT { x: w as i32, y: h as i32 });
+        unsafe {
+            for p in [&mut at, &mut a, &mut b] {
+                let _ = ClientToScreen(hwnd, p);
+            }
+            let _ = ClipCursor(Some(&RECT { left: a.x, top: a.y, right: b.x, bottom: b.y }));
+            let _ = SetCursorPos(at.x, at.y);
+        }
+    }
+
+    fn touch(&self, touches: Vec<Touch>) {
+        for t in touches {
+            self.shared.send(wire::touch(t.slot, t.action, t.x.max(0.0) as u16, t.y.max(0.0) as u16));
+        }
+    }
+
+    /// Whether the game took it. While the mouse aims, all of the mouse is the game's.
+    fn game_event(&mut self, hwnd: HWND, msg: u32, lp: LPARAM) -> bool {
+        let Some(player) = self.game.as_mut() else { return false };
+        let d = self.shared.link.asked();
+        player.sized(d.w, d.h);
+        let aims = player.aims();
+        let (code, down) = match msg {
+            WM_MOUSEMOVE if aims => {
+                let (w, h) = *self.shared.client.lock().unwrap();
+                let bar = self.bar_height();
+                let (dx, dy) = (lo(lp) - w as i32 / 2, hi(lp) - (bar + (h as i32 - bar) / 2));
+                if (dx, dy) != (0, 0) {
+                    self.hold_cursor(hwnd);
+                    let (aw, ah) = self.shared.area();
+                    let scale = |px: i32, on: u32, of: u32| px as f32 * on as f32 / of.max(1) as f32;
+                    let moved = self.game.as_mut().map(|p| p.aim(scale(dx, d.w, aw), scale(dy, d.h, ah)));
+                    self.touch(moved.unwrap_or_default());
+                }
+                return true;
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP => {
+                match key_code((lp.0 >> 16) as u32 & 0xFF, (lp.0 >> 24) & 1 == 1) {
+                    Some(name) => (name, matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN)),
+                    None => return false,
+                }
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => ("MouseLeft", true),
+            WM_LBUTTONUP => ("MouseLeft", false),
+            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => ("MouseRight", true),
+            WM_RBUTTONUP => ("MouseRight", false),
+            _ => return false,
+        };
+        let mouse = code.starts_with("Mouse");
+        let on_picture = !mouse || self.bar_hit(lo(lp), hi(lp)) == Hit::None;
+        let held = self.buttons != 0;
+        let Some(player) = self.game.as_mut() else { return false };
+        let m = mods();
+        let m = player.without_bound(Modifiers { ctrl: m.ctrl, alt: m.alt, win: m.win });
+        match player.event(code, down, m, || on_picture) {
+            // A button pressed before F1 is still let go.
+            Answer::Pass => return mouse && aims && (down || !held),
+            Answer::ReleaseAll => {
+                self.stop_game();
+                self.say_game("Game keys off. F1 turns them on");
+            }
+            Answer::Take(touches) => self.touch(touches),
+        }
+        // A key taken still makes its WM_CHAR.
+        self.swallow_char = !mouse && down;
+        true
     }
 
     fn pointer(&self, x: i32, y: i32) {
@@ -1968,6 +2161,15 @@ impl Ui {
     }
 
     unsafe fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_KEYDOWN && wp.0 == VK_F1.0 as usize {
+            let m = mods();
+            let first = (lp.0 >> 30) & 1 == 0;
+            if !(m.ctrl || m.alt || m.shift || m.win) && (if first { self.toggle_game(hwnd) } else { self.game.is_some() }) {
+                return LRESULT(0);
+            }
+        } else if self.game_event(hwnd, msg, lp) {
+            return LRESULT(0);
+        }
         unsafe {
             match msg {
                 WM_NCCALCSIZE if wp.0 != 0 => {
@@ -2339,6 +2541,7 @@ impl Ui {
                         self.hand_clipboard_over();
                         self.shared.send(wire::json(&json!({"t": "focus"})));
                     } else {
+                        self.stop_game();
                         if self.full_screen() {
                             self.top_bar_up(hwnd, false);
                         }
